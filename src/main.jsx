@@ -1,113 +1,213 @@
 
 import React, { useState } from "react";
-import { createRoot } from "react-dom/client";
-import "./style.css";
 
-function App() {
-  const [pagina, setPagina] = useState("Início");
+export default function App() {
+  const [mode, setMode] = useState("login");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(false);
 
-  const menu = ["Início", "Tarefas", "Equipe", "Minha conta"];
+  async function submit(event) {
+    event.preventDefault();
+    setMessage("");
+    setLoading(true);
+
+    try {
+      const response = await fetch(
+        mode === "login" ? "/api/login" : "/api/register",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ phone, password })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setMessage(data.error || "Não foi possível continuar.");
+      } else {
+        setUser(data.user);
+        setMessage(data.message);
+      }
+    } catch {
+      setMessage("Erro de conexão. Tente novamente.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function logout() {
+    await fetch("/api/logout", {
+      method: "POST",
+      credentials: "include"
+    });
+    setUser(null);
+    setPassword("");
+    setMessage("Você saiu da sua conta.");
+  }
+
+  async function checkSession() {
+    try {
+      const response = await fetch("/api/me", {
+        credentials: "include"
+      });
+      const data = await response.json();
+      if (response.ok) setUser(data.user);
+    } catch {
+      setMessage("Não foi possível verificar sua sessão.");
+    }
+  }
+
+  React.useEffect(() => {
+    checkSession();
+  }, []);
 
   return (
-    <div className="app">
-      <header className="topo">
-        <div>
-          <h2>STEADY BRASIL</h2>
-          <small>Sua recompensa, seu progresso.</small>
-        </div>
-        <div className="avatar">M</div>
-      </header>
+    <main style={styles.page}>
+      <section style={styles.card}>
+        <div style={styles.logo}>MOVIES<span>FILMS</span></div>
+        <p style={styles.subtitle}>Sua recompensa, seu progresso.</p>
 
-      <main>
-        {pagina === "Início" && (
+        {user ? (
           <>
-            <section className="saldo">
-              <p>Saldo demonstrativo</p>
-              <h1>R$ 27,80</h1>
-              <small>Valor ilustrativo — não disponível para saque</small>
-              <div className="botoes">
-                <button onClick={() => alert("Depósitos ainda não estão disponíveis.")}>
-                  Depositar
-                </button>
-                <button className="secundario" onClick={() => alert("Saques ainda não estão disponíveis.")}>
-                  Retirar
-                </button>
-              </div>
-            </section>
+            <h2>Bem-vindo!</h2>
+            <p>Celular: {user.phone}</p>
+            <p>Sua conta está conectada.</p>
+            <button style={styles.button} onClick={logout}>
+              Sair da conta
+            </button>
+          </>
+        ) : (
+          <>
+            <h2>{mode === "login" ? "Entrar na conta" : "Criar sua conta"}</h2>
 
-            <section className="cartao">
-              <h3>Bem-vindo à plataforma</h3>
-              <p>Acompanhe suas atividades e conheça as campanhas disponíveis.</p>
-            </section>
+            <form onSubmit={submit}>
+              <label style={styles.label}>Número de celular</label>
+              <input
+                style={styles.input}
+                type="tel"
+                placeholder="DDD + número"
+                value={phone}
+                onChange={e => setPhone(e.target.value)}
+                required
+              />
 
-            <section className="cartao">
-              <h3>Central de tarefas</h3>
-              <div className="numero">13</div>
-              <p>Tarefas demonstrativas disponíveis</p>
-              <button onClick={() => setPagina("Tarefas")}>
-                Ver tarefas
+              <label style={styles.label}>Senha</label>
+              <input
+                style={styles.input}
+                type="password"
+                placeholder="Mínimo de 8 caracteres"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                minLength={8}
+                maxLength={72}
+                required
+              />
+
+              <button style={styles.button} disabled={loading}>
+                {loading
+                  ? "Aguarde..."
+                  : mode === "login"
+                    ? "Entrar"
+                    : "Cadastrar"}
               </button>
-            </section>
+            </form>
+
+            <button
+              style={styles.switch}
+              onClick={() => {
+                setMode(mode === "login" ? "register" : "login");
+                setMessage("");
+              }}
+            >
+              {mode === "login"
+                ? "Ainda não tem conta? Cadastre-se"
+                : "Já tem conta? Entrar"}
+            </button>
           </>
         )}
 
-        {pagina === "Tarefas" && (
-          <section className="cartao">
-            <h2>Central de tarefas</h2>
-            <p>Exemplo de recompensa: R$ 0,60 por tarefa aprovada.</p>
-            <div className="tarefa">
-              <strong>Vídeo demonstrativo 01</strong>
-              <p>Duração ilustrativa: 8 segundos</p>
-              <button onClick={() => alert("Esta é apenas uma demonstração. Nenhuma recompensa será creditada.")}>
-                Ver demonstração
-              </button>
-            </div>
-            <div className="tarefa">
-              <strong>Vídeo demonstrativo 02</strong>
-              <p>Campanha de exemplo</p>
-              <button onClick={() => alert("Esta é apenas uma demonstração.")}>
-                Ver demonstração
-              </button>
-            </div>
-          </section>
-        )}
+        {message && <p style={styles.message}>{message}</p>}
 
-        {pagina === "Equipe" && (
-          <section className="cartao">
-            <h2>Minha equipe</h2>
-            <p>Área demonstrativa de equipe e indicações.</p>
-            <p>Não existem indicações ou comissões reais ativadas.</p>
-          </section>
-        )}
-
-        {pagina === "Minha conta" && (
-          <section className="cartao">
-            <h2>Minha conta</h2>
-            <p>Cadastro e autenticação ainda serão implementados.</p>
-            <p>Status: versão inicial de demonstração.</p>
-          </section>
-        )}
-      </main>
-
-      <nav className="menu">
-        {menu.map((item) => (
-          <button
-            key={item}
-            className={pagina === item ? "ativo" : ""}
-            onClick={() => setPagina(item)}
-          >
-            {item}
-          </button>
-        ))}
-      </nav>
-
-      <footer>
-        MOVIESFILMS — versão inicial de desenvolvimento.
-        <br />
-        Saldos e recompensas são demonstrativos.
-      </footer>
-    </div>
+        <footer>© 2026 MOVIESFILMS</footer>
+      </section>
+    </main>
   );
 }
 
-createRoot(document.getElementById("root")).render(<App />);
+const styles = {
+  page: {
+    minHeight: "100vh",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    background: "#101522",
+    padding: "20px",
+    fontFamily: "Arial, sans-serif",
+    color: "#fff"
+  },
+  card: {
+    width: "100%",
+    maxWidth: "400px",
+    background: "#1c2638",
+    padding: "32px",
+    borderRadius: "16px",
+    boxSizing: "border-box",
+    textAlign: "center",
+    boxShadow: "0 10px 40px #0005"
+  },
+  logo: {
+    fontSize: "30px",
+    fontWeight: "bold",
+    letterSpacing: "1px"
+  },
+  subtitle: {
+    color: "#aab6ca",
+    marginBottom: "30px"
+  },
+  label: {
+    display: "block",
+    textAlign: "left",
+    margin: "18px 0 8px"
+  },
+  input: {
+    width: "100%",
+    padding: "14px",
+    borderRadius: "8px",
+    border: "1px solid #46536a",
+    background: "#101827",
+    color: "#fff",
+    boxSizing: "border-box",
+    fontSize: "16px"
+  },
+  button: {
+    width: "100%",
+    padding: "15px",
+    marginTop: "22px",
+    border: "none",
+    borderRadius: "8px",
+    background: "#2878e5",
+    color: "#fff",
+    fontSize: "16px",
+    fontWeight: "bold",
+    cursor: "pointer"
+  },
+  switch: {
+    background: "transparent",
+    border: "none",
+    color: "#80b4ff",
+    marginTop: "20px",
+    cursor: "pointer",
+    fontSize: "14px"
+  },
+  message: {
+    background: "#101827",
+    padding: "12px",
+    borderRadius: "8px",
+    overflowWrap: "anywhere"
+  }
+};
