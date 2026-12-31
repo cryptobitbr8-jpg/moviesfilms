@@ -1,0 +1,20 @@
+
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "moviesfilm",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-31",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "moviesfilms-db",
+      "database_id": "c9b72b5d-8c55-458b-93ce-d66766da7af6"
+    }
+  ]
+}
