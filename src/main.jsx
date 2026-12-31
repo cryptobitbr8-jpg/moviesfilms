@@ -17,6 +17,7 @@ export default function App() {
     setLoading(true);
 
     try {
+      async function checkSession() {
       const response = await fetch(
   mode === "login" ? "/api/login" : "/api/register",
   {
@@ -45,18 +46,7 @@ if (!response.ok) {
     setLoading(false);
   }
 }
-  async function checkSession() {
-    try {
-      async function logout() {
-  await fetch("/api/logout", {
-    method: "POST",
-    credentials: "include"
-  });
-
-  setUser(null);
-  setPassword("");
-  setMessage("Você saiu da sua conta.");
-}
+  
       const response = await fetch("/api/me", {
         credentials: "include"
       });
@@ -70,7 +60,16 @@ if (!response.ok) {
   React.useEffect(() => {
     checkSession();
   }, []);
+async function logout() {
+  await fetch("/api/logout", {
+    method: "POST",
+    credentials: "include"
+  });
 
+  setUser(null);
+  setPassword("");
+  setMessage("Você saiu da sua conta.");
+}
   return (
     <main style={styles.page}>
       <section style={styles.card}>
