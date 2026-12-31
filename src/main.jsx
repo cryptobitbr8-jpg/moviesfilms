@@ -38,9 +38,8 @@ if (!response.ok) {
 } else {
   setUser(data.user);
   setMessage(data.message);
-}
-    }
-  } catch {
+  } 
+} catch {
     setMessage("Erro de conexão. Tente novamente.");
   } finally {
     setLoading(false);
