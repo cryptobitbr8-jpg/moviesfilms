@@ -23,8 +23,11 @@ export default function App() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "include",
-          body: JSON.stringify({ phone, password })
-        }
+          body: JSON.stringify({
+  phone,
+  password,
+  ...(mode === "register" ? { email } : {})
+})
       );
 
       const data = await response.json();
