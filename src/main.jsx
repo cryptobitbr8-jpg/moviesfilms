@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 export default function App() {
   const [mode, setMode] = useState("login");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [user, setUser] = useState(null);
