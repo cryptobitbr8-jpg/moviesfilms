@@ -39,7 +39,13 @@ if (!response.ok) {
   setUser(data.user);
   setMessage(data.message);
 }
-
+    }
+  } catch {
+    setMessage("Erro de conexão. Tente novamente.");
+  } finally {
+    setLoading(false);
+  }
+}
   async function checkSession() {
     try {
       const response = await fetch("/api/me", {
