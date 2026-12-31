@@ -165,6 +165,17 @@ export default {
       if (url.pathname === "/api/register" && request.method === "POST") {
         const body = await request.json();
         const phone = String(body.phone || "").replace(/\D/g, "");
+        const email = String(body.email || "").trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  return json({ error: "Informe um e-mail válido." }, 400);
+}
+   const existingEmail = await env.DB.prepare(
+  "SELECT id FROM users WHERE email = ?"
+).bind(email).first();
+
+if (existingEmail) {
+  return json({ error: "Este e-mail já possui cadastro." }, 409);
+}
         const password = String(body.password || "");
 
         if (phone.length < 10 || phone.length > 13) {
@@ -186,8 +197,8 @@ export default {
         const passwordHash = await hashPassword(password);
 
         const result = await env.DB.prepare(
-          "INSERT INTO users (phone, password_hash) VALUES (?, ?)"
-        ).bind(phone, passwordHash).run();
+  "INSERT INTO users (phone, email, password_hash) VALUES (?, ?, ?)"
+).bind(phone, email, passwordHash).run();
 
         const userId = result.meta.last_row_id;
         const token = await createSession(env, userId);
