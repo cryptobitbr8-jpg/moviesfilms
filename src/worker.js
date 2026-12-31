@@ -1,6 +1,6 @@
 
 const SESSION_DURATION = 7 * 24 * 60 * 60 * 1000;
-const PBKDF2_ITERATIONS = 210000;
+const PBKDF2_ITERATIONS = 100000;
 
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
