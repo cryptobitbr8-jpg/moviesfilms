@@ -12,50 +12,55 @@ export default function App() {
   const [loading, setLoading] = useState(false);
 
   async function submit(event) {
-    event.preventDefault();
-    setMessage("");
-    setLoading(true);
+  event.preventDefault();
+  setMessage("");
+  setLoading(true);
 
-    try {
-      async function checkSession() {
-      const response = await fetch(
-  mode === "login" ? "/api/login" : "/api/register",
-  {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify({
-      phone,
-      password,
-      ...(mode === "register" ? { email } : {})
-    })
-  }
-);
+  try {
+    const response = await fetch(
+      mode === "login" ? "/api/login" : "/api/register",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          phone,
+          password,
+          ...(mode === "register" ? { email } : {})
+        })
+      }
+    );
 
-const data = await response.json();
+    const data = await response.json();
 
-if (!response.ok) {
-  setMessage(data.error || "Não foi possível continuar.");
-} else {
-  setUser(data.user);
-  setMessage(data.message);
-  } 
-} catch {
+    if (!response.ok) {
+      setMessage(data.error || "Não foi possível continuar.");
+    } else {
+      setUser(data.user);
+      setMessage(data.message);
+    }
+  } catch {
     setMessage("Erro de conexão. Tente novamente.");
   } finally {
     setLoading(false);
   }
 }
   
-      const response = await fetch("/api/me", {
-        credentials: "include"
-      });
-      const data = await response.json();
-      if (response.ok) setUser(data.user);
-    } catch {
-      setMessage("Não foi possível verificar sua sessão.");
+     async function checkSession() {
+  try {
+    const response = await fetch("/api/me", {
+      credentials: "include"
+    });
+
+    const data = await response.json();
+
+    if (response.ok) {
+      setUser(data.user);
     }
+  } catch {
+    setMessage("Não foi possível verificar sua sessão.");
   }
+}
 
   React.useEffect(() => {
     checkSession();
