@@ -47,6 +47,16 @@ if (!response.ok) {
 }
   async function checkSession() {
     try {
+      async function logout() {
+  await fetch("/api/logout", {
+    method: "POST",
+    credentials: "include"
+  });
+
+  setUser(null);
+  setPassword("");
+  setMessage("Você saiu da sua conta.");
+}
       const response = await fetch("/api/me", {
         credentials: "include"
       });
