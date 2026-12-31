@@ -18,42 +18,27 @@ export default function App() {
 
     try {
       const response = await fetch(
-        mode === "login" ? "/api/login" : "/api/register",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({
-  phone,
-  password,
-  ...(mode === "register" ? { email } : {})
-})
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        setMessage(data.error || "Não foi possível continuar.");
-      } else {
-        setUser(data.user);
-        setMessage(data.message);
-      }
-    } catch {
-      setMessage("Erro de conexão. Tente novamente.");
-    } finally {
-      setLoading(false);
-    }
+  mode === "login" ? "/api/login" : "/api/register",
+  {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({
+      phone,
+      password,
+      ...(mode === "register" ? { email } : {})
+    })
   }
+);
 
-  async function logout() {
-    await fetch("/api/logout", {
-      method: "POST",
-      credentials: "include"
-    });
-    setUser(null);
-    setPassword("");
-    setMessage("Você saiu da sua conta.");
-  }
+const data = await response.json();
+
+if (!response.ok) {
+  setMessage(data.error || "Não foi possível continuar.");
+} else {
+  setUser(data.user);
+  setMessage(data.message);
+}
 
   async function checkSession() {
     try {
