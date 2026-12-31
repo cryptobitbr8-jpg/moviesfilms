@@ -87,37 +87,51 @@ export default function App() {
           <>
             <h2>{mode === "login" ? "Entrar na conta" : "Criar sua conta"}</h2>
 
-            <form onSubmit={submit}>
-              <label style={styles.label}>Número de celular</label>
-              <input
-                style={styles.input}
-                type="tel"
-                placeholder="DDD + número"
-                value={phone}
-                onChange={e => setPhone(e.target.value)}
-                required
-              />
+           <form onSubmit={submit}>
+  <label style={styles.label}>Número de celular</label>
+  <input
+    style={styles.input}
+    type="tel"
+    placeholder="DDD + número"
+    value={phone}
+    onChange={e => setPhone(e.target.value)}
+    required
+  />
 
-              <label style={styles.label}>Senha</label>
-              <input
-                style={styles.input}
-                type="password"
-                placeholder="Mínimo de 8 caracteres"
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                minLength={8}
-                maxLength={72}
-                required
-              />
+  {mode === "register" && (
+    <>
+      <label style={styles.label}>E-mail</label>
+      <input
+        style={styles.input}
+        type="email"
+        placeholder="seuemail@exemplo.com"
+        value={email}
+        onChange={e => setEmail(e.target.value)}
+        required
+      />
+    </>
+  )}
 
-              <button style={styles.button} disabled={loading}>
-                {loading
-                  ? "Aguarde..."
-                  : mode === "login"
-                    ? "Entrar"
-                    : "Cadastrar"}
-              </button>
-            </form>
+  <label style={styles.label}>Senha</label>
+  <input
+    style={styles.input}
+    type="password"
+    placeholder="Mínimo de 8 caracteres"
+    value={password}
+    onChange={e => setPassword(e.target.value)}
+    minLength={8}
+    maxLength={72}
+    required
+  />
+
+  <button style={styles.button} disabled={loading}>
+    {loading
+      ? "Aguarde..."
+      : mode === "login"
+        ? "Entrar"
+        : "Cadastrar"}
+  </button>
+</form>
 
             <button
               style={styles.switch}
