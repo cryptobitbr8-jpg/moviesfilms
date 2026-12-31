@@ -1,6 +1,6 @@
+
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
-
 
 export default function App() {
   const [mode, setMode] = useState("login");
@@ -11,139 +11,185 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(false);
 
+  // Cadastro e login
   async function submit(event) {
-  event.preventDefault();
-  setMessage("");
-  setLoading(true);
+    event.preventDefault();
+    setMessage("");
+    setLoading(true);
 
-  try {
-    const response = await fetch(
-      mode === "login" ? "/api/login" : "/api/register",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          phone,
-          password,
-          ...(mode === "register" ? { email } : {})
-        })
+    try {
+      const response = await fetch(
+        mode === "login" ? "/api/login" : "/api/register",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          credentials: "include",
+          body: JSON.stringify({
+            phone,
+            password,
+            ...(mode === "register" ? { email } : {})
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setMessage(data.error || "Não foi possível continuar.");
+      } else {
+        setUser(data.user);
+        setMessage(data.message || "Operação realizada com sucesso.");
       }
-    );
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      setMessage(data.error || "Não foi possível continuar.");
-    } else {
-      setUser(data.user);
-      setMessage(data.message);
+    } catch {
+      setMessage("Erro de conexão. Tente novamente.");
+    } finally {
+      setLoading(false);
     }
-  } catch {
-    setMessage("Erro de conexão. Tente novamente.");
-  } finally {
-    setLoading(false);
   }
-}
-  
-     async function checkSession() {
-  try {
-    const response = await fetch("/api/me", {
-      credentials: "include"
-    });
 
-    const data = await response.json();
+  // Verificar sessão do usuário
+  async function checkSession() {
+    try {
+      const response = await fetch("/api/me", {
+        credentials: "include"
+      });
 
-    if (response.ok) {
+      if (!response.ok) {
+        setUser(null);
+        return;
+      }
+
+      const data = await response.json();
       setUser(data.user);
+    } catch {
+      setMessage("Não foi possível verificar sua sessão.");
     }
-  } catch {
-    setMessage("Não foi possível verificar sua sessão.");
   }
-}
 
+  // Sair da conta
+  async function logout() {
+    try {
+      const response = await fetch("/api/logout", {
+        method: "POST",
+        credentials: "include"
+      });
+
+      if (!response.ok) {
+        setMessage("Não foi possível sair da conta.");
+        return;
+      }
+
+      setUser(null);
+      setPassword("");
+      setMessage("Você saiu da sua conta.");
+    } catch {
+      setMessage("Erro ao sair da conta. Tente novamente.");
+    }
+  }
+
+  // Verificar sessão ao abrir o site
   React.useEffect(() => {
     checkSession();
   }, []);
-async function logout() {
-  await fetch("/api/logout", {
-    method: "POST",
-    credentials: "include"
-  });
 
-  setUser(null);
-  setPassword("");
-  setMessage("Você saiu da sua conta.");
-}
   return (
     <main style={styles.page}>
       <section style={styles.card}>
-        <div style={styles.logo}>MOVIES<span>FILMS</span></div>
-        <p style={styles.subtitle}>Sua recompensa, seu progresso.</p>
+        <div style={styles.logo}>
+          MOVIES<span>FILMS</span>
+        </div>
+
+        <p style={styles.subtitle}>
+          Sua recompensa, seu progresso.
+        </p>
 
         {user ? (
           <>
             <h2>Bem-vindo!</h2>
             <p>Celular: {user.phone}</p>
             <p>Sua conta está conectada.</p>
-            <button style={styles.button} onClick={logout}>
+
+            <button
+              style={styles.button}
+              onClick={logout}
+            >
               Sair da conta
             </button>
           </>
         ) : (
           <>
-            <h2>{mode === "login" ? "Entrar na conta" : "Criar sua conta"}</h2>
+            <h2>
+              {mode === "login"
+                ? "Entrar na conta"
+                : "Criar sua conta"}
+            </h2>
 
-           <form onSubmit={submit}>
-  <label style={styles.label}>Número de celular</label>
-  <input
-    style={styles.input}
-    type="tel"
-    placeholder="DDD + número"
-    value={phone}
-    onChange={e => setPhone(e.target.value)}
-    required
-  />
+            <form onSubmit={submit}>
+              <label style={styles.label}>
+                Número de celular
+              </label>
 
-  {mode === "register" && (
-    <>
-      <label style={styles.label}>E-mail</label>
-      <input
-        style={styles.input}
-        type="email"
-        placeholder="seuemail@exemplo.com"
-        value={email}
-        onChange={e => setEmail(e.target.value)}
-        required
-      />
-    </>
-  )}
+              <input
+                style={styles.input}
+                type="tel"
+                placeholder="DDD + número"
+                value={phone}
+                onChange={e => setPhone(e.target.value)}
+                required
+              />
 
-  <label style={styles.label}>Senha</label>
-  <input
-    style={styles.input}
-    type="password"
-    placeholder="Mínimo de 8 caracteres"
-    value={password}
-    onChange={e => setPassword(e.target.value)}
-    minLength={8}
-    maxLength={72}
-    required
-  />
+              {mode === "register" && (
+                <>
+                  <label style={styles.label}>
+                    E-mail
+                  </label>
 
-  <button style={styles.button} disabled={loading}>
-    {loading
-      ? "Aguarde..."
-      : mode === "login"
-        ? "Entrar"
-        : "Cadastrar"}
-  </button>
-</form>
+                  <input
+                    style={styles.input}
+                    type="email"
+                    placeholder="seuemail@exemplo.com"
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    required
+                  />
+                </>
+              )}
+
+              <label style={styles.label}>
+                Senha
+              </label>
+
+              <input
+                style={styles.input}
+                type="password"
+                placeholder="Mínimo de 8 caracteres"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                minLength={8}
+                maxLength={72}
+                required
+              />
+
+              <button
+                style={styles.button}
+                disabled={loading}
+              >
+                {loading
+                  ? "Aguarde..."
+                  : mode === "login"
+                    ? "Entrar"
+                    : "Cadastrar"}
+              </button>
+            </form>
 
             <button
               style={styles.switch}
               onClick={() => {
-                setMode(mode === "login" ? "register" : "login");
+                setMode(
+                  mode === "login" ? "register" : "login"
+                );
                 setMessage("");
               }}
             >
@@ -154,7 +200,11 @@ async function logout() {
           </>
         )}
 
-        {message && <p style={styles.message}>{message}</p>}
+        {message && (
+          <p style={styles.message}>
+            {message}
+          </p>
+        )}
 
         <footer>© 2026 MOVIESFILMS</footer>
       </section>
@@ -173,6 +223,7 @@ const styles = {
     fontFamily: "Arial, sans-serif",
     color: "#fff"
   },
+
   card: {
     width: "100%",
     maxWidth: "400px",
@@ -183,20 +234,24 @@ const styles = {
     textAlign: "center",
     boxShadow: "0 10px 40px #0005"
   },
+
   logo: {
     fontSize: "30px",
     fontWeight: "bold",
     letterSpacing: "1px"
   },
+
   subtitle: {
     color: "#aab6ca",
     marginBottom: "30px"
   },
+
   label: {
     display: "block",
     textAlign: "left",
     margin: "18px 0 8px"
   },
+
   input: {
     width: "100%",
     padding: "14px",
@@ -207,6 +262,7 @@ const styles = {
     boxSizing: "border-box",
     fontSize: "16px"
   },
+
   button: {
     width: "100%",
     padding: "15px",
@@ -219,6 +275,7 @@ const styles = {
     fontWeight: "bold",
     cursor: "pointer"
   },
+
   switch: {
     background: "transparent",
     border: "none",
@@ -227,6 +284,7 @@ const styles = {
     cursor: "pointer",
     fontSize: "14px"
   },
+
   message: {
     background: "#101827",
     padding: "12px",
@@ -234,4 +292,5 @@ const styles = {
     overflowWrap: "anywhere"
   }
 };
+
 createRoot(document.getElementById("root")).render(<App />);
