@@ -9,6 +9,11 @@ export default function App() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [recoveryEmail, setRecoveryEmail] = useState("");
+   const [resetToken, setResetToken] = useState(
+  () => new URLSearchParams(window.location.search).get("reset") || ""
+  );
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetConfirmPassword, setResetConfirmPassword] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
@@ -292,7 +297,66 @@ export default function App() {
     setMemberMessage("");
     setMemberLoading(false);
   }
+  // REDEFINIR SENHA
+  async function submitResetPassword(event) {
+    event.preventDefault();
+    setMessage("");
 
+    if (!resetToken) {
+      setMessage("Link de recuperação inválido ou expirado.");
+      return;
+    }
+
+    if (resetPassword.length < 8 || resetPassword.length > 72) {
+      setMessage("A senha deve ter entre 8 e 72 caracteres.");
+      return;
+    }
+
+    if (resetPassword !== resetConfirmPassword) {
+      setMessage("As senhas não coincidem.");
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      const response = await fetch("/api/reset-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        credentials: "include",
+        body: JSON.stringify({
+          token: resetToken,
+          password: resetPassword
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setMessage(
+          data.error || "Não foi possível redefinir sua senha."
+        );
+        return;
+      }
+
+      setResetPassword("");
+      setResetConfirmPassword("");
+      setResetToken("");
+      window.history.replaceState({}, "", "/");
+      setRecoveryMode(false);
+      setMode("login");
+
+      setMessage(
+        data.message || "Senha alterada com sucesso! Entre com sua nova senha."
+      );
+    } catch {
+      setMessage("Erro de conexão. Tente novamente.");
+    } finally {
+      setLoading(false);
+    }
+  }
   // CADASTRO E LOGIN
   async function submit(event) {
     event.preventDefault();
@@ -1440,7 +1504,56 @@ export default function App() {
     <>
       <style>{styles}</style>
 
-      {recoveryMode ? (
+      {resetToken ? (
+        <main className="login-page">
+          <section className="login-card">
+            <div className="logo">MOVIES<span>FILMS</span></div>
+            <p className="subtitle">Sua recompensa, seu progresso.</p>
+            <h2>Criar nova senha</h2>
+            <p className="muted">
+              Digite sua nova senha e confirme para concluir a recuperação.
+            </p>
+
+            <form onSubmit={submitResetPassword}>
+              <label className="field">Nova senha</label>
+              <input
+                className="login-input"
+                type="password"
+                placeholder="Mínimo de 8 caracteres"
+                value={resetPassword}
+                onChange={e => setResetPassword(e.target.value)}
+                minLength={8}
+                maxLength={72}
+                autoComplete="new-password"
+                required
+              />
+
+              <label className="field">Confirmar nova senha</label>
+              <input
+                className="login-input"
+                type="password"
+                placeholder="Digite a senha novamente"
+                value={resetConfirmPassword}
+                onChange={e => setResetConfirmPassword(e.target.value)}
+                minLength={8}
+                maxLength={72}
+                autoComplete="new-password"
+                required
+              />
+
+              <button
+                className="primary-button"
+                type="submit"
+                disabled={loading}
+              >
+                {loading ? "Salvando..." : "Salvar nova senha"}
+              </button>
+            </form>
+
+            {message && <p className="message">{message}</p>}
+          </section>
+        </main>
+      ) : recoveryMode ? (
         <main className="login-page">
           <section className="login-card">
             <div className="logo">MOVIES<span>FILMS</span></div>
