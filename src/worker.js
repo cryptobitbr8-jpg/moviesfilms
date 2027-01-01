@@ -373,6 +373,8 @@ export default {
         url.pathname === "/api/forgot-password" &&
         request.method === "POST"
       ) {
+        console.log("[RECOVERY] Solicitação recebida.");
+
         const body = await request.json();
         const email = String(body.email || "").trim().toLowerCase();
 
@@ -380,6 +382,8 @@ export default {
           "Se o e-mail estiver cadastrado, a solicitação de recuperação será processada.";
 
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          console.log("[RECOVERY] Formato de e-mail inválido.");
+
           return json({ success: true, message: genericMessage });
         }
 
@@ -388,8 +392,12 @@ export default {
         ).bind(email).first();
 
         if (!user) {
+          console.log("[RECOVERY] Nenhuma conta ativa localizada.");
+
           return json({ success: true, message: genericMessage });
         }
+
+        console.log("[RECOVERY] Conta ativa localizada.");
 
         const recentRequests = await env.DB.prepare(`
           SELECT COUNT(*) AS total
@@ -399,6 +407,8 @@ export default {
         `).bind(user.id).first();
 
         if (Number(recentRequests?.total || 0) >= 3) {
+          console.log("[RECOVERY] Limite de solicitações atingido.");
+
           return json({ success: true, message: genericMessage });
         }
 
@@ -424,16 +434,21 @@ export default {
           VALUES (?, ?, ?)
         `).bind(tokenHash, user.id, expiresAt).run();
 
+        console.log("[RECOVERY] Token temporário criado.");
+
         // CONFIRMAR CONFIGURAÇÃO DO SERVIÇO DE E-MAIL
-        if (
-          !env.MOVIESFILMS_EMAIL_URL ||
-          !env.MOVIESFILMS_API_SECRET
-        ) {
+        const emailUrlConfigured = Boolean(env.MOVIESFILMS_EMAIL_URL);
+        const secretConfigured = Boolean(env.MOVIESFILMS_API_SECRET);
+
+        if (!emailUrlConfigured || !secretConfigured) {
           await env.DB.prepare(
             "DELETE FROM password_resets WHERE token_hash = ? AND used_at IS NULL"
           ).bind(tokenHash).run();
 
-          console.error("Configuração do serviço de e-mail ausente.");
+          console.error("[RECOVERY] Configuração ausente.", {
+            emailUrlConfigured,
+            secretConfigured
+          });
 
           return json({
             success: true,
@@ -447,10 +462,13 @@ export default {
 
         // ENVIAR SOLICITAÇÃO AO GOOGLE APPS SCRIPT
         try {
+          console.log("[RECOVERY] Chamando o Google Apps Script.");
+
           const emailResponse = await fetch(env.MOVIESFILMS_EMAIL_URL, {
             method: "POST",
             headers: {
-              "Content-Type": "application/json"
+              "Content-Type": "application/json",
+              "Accept": "application/json"
             },
             body: JSON.stringify({
               secret: env.MOVIESFILMS_API_SECRET,
@@ -460,21 +478,54 @@ export default {
             redirect: "follow"
           });
 
-          const emailData = await emailResponse.json();
+          const responseStatus = emailResponse.status;
+          const contentType =
+            emailResponse.headers.get("content-type") || "não informado";
 
-          if (!emailResponse.ok || emailData.success !== true) {
+          const responseText = await emailResponse.text();
+
+          let emailData = null;
+
+          try {
+            emailData = JSON.parse(responseText);
+          } catch {
+            emailData = null;
+          }
+
+          const emailSent =
+            emailResponse.ok &&
+            emailData !== null &&
+            emailData.success === true;
+
+          if (!emailSent) {
             await env.DB.prepare(
               "DELETE FROM password_resets WHERE token_hash = ? AND used_at IS NULL"
             ).bind(tokenHash).run();
 
-            console.error("O serviço de e-mail não confirmou o envio.");
+            console.error("[RECOVERY] Apps Script não confirmou o envio.", {
+              status: responseStatus,
+              contentType,
+              responseIsJson: emailData !== null,
+              success: emailData?.success === true,
+              error: typeof emailData?.error === "string"
+                ? emailData.error.slice(0, 200)
+                : null
+            });
+          } else {
+            console.log("[RECOVERY] Apps Script confirmou o envio.", {
+              status: responseStatus,
+              contentType
+            });
           }
         } catch (emailError) {
           await env.DB.prepare(
             "DELETE FROM password_resets WHERE token_hash = ? AND used_at IS NULL"
           ).bind(tokenHash).run();
 
-          console.error("Falha na comunicação com o serviço de e-mail.");
+          console.error("[RECOVERY] Falha na comunicação com Apps Script.", {
+            name: String(emailError?.name || "Error"),
+            message: String(emailError?.message || "Erro desconhecido").slice(0, 200)
+          });
         }
 
         return json({
