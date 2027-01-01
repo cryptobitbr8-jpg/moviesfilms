@@ -5,10 +5,12 @@ import { createRoot } from "react-dom/client";
 export default function App() {
   const [mode, setMode] = useState("login");
   const [recoveryMode, setRecoveryMode] = useState(false);
+  const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [recoveryEmail, setRecoveryEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [message, setMessage] = useState("");
   const [user, setUser] = useState(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -40,6 +42,21 @@ export default function App() {
   async function submit(event) {
     event.preventDefault();
     setMessage("");
+
+    if (mode === "register") {
+      const normalizedName = name.trim().replace(/\s+/g, " ");
+
+      if (normalizedName.length < 3 || normalizedName.length > 120) {
+        setMessage("Informe seu nome completo.");
+        return;
+      }
+
+      if (password !== confirmPassword) {
+        setMessage("As senhas não coincidem.");
+        return;
+      }
+    }
+
     setLoading(true);
 
     try {
@@ -54,7 +71,12 @@ export default function App() {
           body: JSON.stringify({
             phone,
             password,
-            ...(mode === "register" ? { email } : {})
+            ...(mode === "register"
+              ? {
+                  name: name.trim().replace(/\s+/g, " "),
+                  email
+                }
+              : {})
           })
         }
       );
@@ -74,6 +96,7 @@ export default function App() {
         }
 
         setPassword("");
+        setConfirmPassword("");
         setMessage("");
       }
     } catch {
@@ -121,6 +144,7 @@ export default function App() {
       setUser(null);
       setIsAdmin(false);
       setPassword("");
+      setConfirmPassword("");
       setActiveTab("inicio");
       setMessage("Você saiu da sua conta.");
     } catch {
@@ -224,6 +248,18 @@ export default function App() {
       background: #252b45;
       border-radius: 8px;
       overflow-wrap: anywhere;
+    }
+
+    .pix-notice {
+      margin-top: 16px;
+      padding: 12px;
+      border: 1px solid #66552b;
+      border-radius: 9px;
+      background: #302817;
+      color: #f5df9a;
+      font-size: 12px;
+      line-height: 1.6;
+      text-align: left;
     }
 
     .app {
@@ -795,7 +831,7 @@ export default function App() {
       },
       perfil: {
         title: "Meu perfil",
-        text: `Celular cadastrado: ${user?.phone || ""}`
+        text: `Nome completo: ${user?.name || "Não informado"}\nCelular cadastrado: ${user?.phone || ""}\nE-mail: ${user?.email || "Não informado"}`
       }
     };
 
@@ -807,8 +843,13 @@ export default function App() {
       <div className="panel">
         <h2 className="section-title">{section.title}</h2>
         <div className="placeholder">
-          {section.text}
-          <br /><br />
+          {section.text.split("\n").map((line, index) => (
+            <React.Fragment key={index}>
+              {line}
+              <br />
+            </React.Fragment>
+          ))}
+          <br />
           <span className="status">Funcionalidade em preparação</span>
         </div>
       </div>
@@ -928,7 +969,7 @@ export default function App() {
             <header className="topbar">
               <span className="online">● Online</span>
               <span>
-                {isAdmin ? "Administrador" : "Membro"}: {user.phone}
+                {isAdmin ? "Administrador" : "Membro"}: {user.name || user.phone}
               </span>
             </header>
 
@@ -950,6 +991,29 @@ export default function App() {
             </h2>
 
             <form onSubmit={submit}>
+              {mode === "register" && (
+                <>
+                  <label className="field">Nome completo</label>
+                  <input
+                    className="login-input"
+                    type="text"
+                    placeholder="Digite seu nome completo"
+                    value={name}
+                    onChange={e => setName(e.target.value)}
+                    minLength={3}
+                    maxLength={120}
+                    autoComplete="name"
+                    required
+                  />
+
+                  <div className="pix-notice">
+                    Atenção: informe seu nome completo exatamente como
+                    aparece no cadastro da sua conta Pix. Os pagamentos
+                    serão conferidos manualmente.
+                  </div>
+                </>
+              )}
+
               <label className="field">Número de celular</label>
               <input
                 className="login-input"
@@ -957,6 +1021,7 @@ export default function App() {
                 placeholder="DDD + número"
                 value={phone}
                 onChange={e => setPhone(e.target.value)}
+                autoComplete="tel"
                 required
               />
 
@@ -969,6 +1034,7 @@ export default function App() {
                     placeholder="seuemail@exemplo.com"
                     value={email}
                     onChange={e => setEmail(e.target.value)}
+                    autoComplete="email"
                     required
                   />
                 </>
@@ -983,8 +1049,26 @@ export default function App() {
                 onChange={e => setPassword(e.target.value)}
                 minLength={8}
                 maxLength={72}
+                autoComplete={mode === "login" ? "current-password" : "new-password"}
                 required
               />
+
+              {mode === "register" && (
+                <>
+                  <label className="field">Confirmar senha</label>
+                  <input
+                    className="login-input"
+                    type="password"
+                    placeholder="Digite a senha novamente"
+                    value={confirmPassword}
+                    onChange={e => setConfirmPassword(e.target.value)}
+                    minLength={8}
+                    maxLength={72}
+                    autoComplete="new-password"
+                    required
+                  />
+                </>
+              )}
 
               <button className="primary-button" disabled={loading}>
                 {loading
@@ -1010,6 +1094,10 @@ export default function App() {
               onClick={() => {
                 setMode(mode === "login" ? "register" : "login");
                 setMessage("");
+                setName("");
+                setEmail("");
+                setPassword("");
+                setConfirmPassword("");
               }}
             >
               {mode === "login"
