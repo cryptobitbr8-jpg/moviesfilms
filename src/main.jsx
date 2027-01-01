@@ -17,11 +17,20 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("inicio");
 
-  // ESTADOS DA LISTAGEM DE MEMBROS
   const [members, setMembers] = useState([]);
   const [memberSearch, setMemberSearch] = useState("");
   const [membersLoading, setMembersLoading] = useState(false);
   const [membersError, setMembersError] = useState("");
+
+  // ESTADOS DE DETALHES E EDIÇÃO DO MEMBRO
+  const [selectedMember, setSelectedMember] = useState(null);
+  const [memberMode, setMemberMode] = useState("");
+  const [memberLoading, setMemberLoading] = useState(false);
+  const [memberSaving, setMemberSaving] = useState(false);
+  const [memberMessage, setMemberMessage] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
 
   async function verifyAdmin() {
     try {
@@ -36,7 +45,6 @@ export default function App() {
 
       const data = await response.json();
       const authorized = data.success === true && data.admin === true;
-
       setIsAdmin(authorized);
       return authorized;
     } catch {
@@ -45,7 +53,6 @@ export default function App() {
     }
   }
 
-  // CONSULTAR MEMBROS NO BANCO DE DADOS
   async function loadMembers(search = "") {
     setMembersLoading(true);
     setMembersError("");
@@ -62,20 +69,157 @@ export default function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(
-          data.error || "Não foi possível carregar os membros."
-        );
+        throw new Error(data.error || "Não foi possível carregar os membros.");
       }
 
       setMembers(data.members || []);
     } catch (error) {
       setMembers([]);
-      setMembersError(
-        error.message || "Erro ao consultar os membros."
-      );
+      setMembersError(error.message || "Erro ao consultar os membros.");
     } finally {
       setMembersLoading(false);
     }
+  }
+
+  // CONSULTAR DETALHES DE UM MEMBRO
+  async function viewMember(memberId) {
+    setMemberLoading(true);
+    setMemberMessage("");
+    setSelectedMember(null);
+    setMemberMode("details");
+
+    try {
+      const response = await fetch(
+        `/api/admin/members/${memberId}`,
+        {
+          credentials: "include",
+          cache: "no-store"
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível consultar o cadastro.");
+      }
+
+      const member = data.member || data;
+      setSelectedMember(member);
+    } catch (error) {
+      setMemberMessage(error.message || "Erro ao consultar o membro.");
+    } finally {
+      setMemberLoading(false);
+    }
+  }
+
+  // ABRIR FORMULÁRIO DE EDIÇÃO
+  async function editMember(memberId) {
+    setMemberLoading(true);
+    setMemberMessage("");
+    setSelectedMember(null);
+    setMemberMode("edit");
+
+    try {
+      const response = await fetch(
+        `/api/admin/members/${memberId}`,
+        {
+          credentials: "include",
+          cache: "no-store"
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível carregar o cadastro.");
+      }
+
+      const member = data.member || data;
+
+      setSelectedMember(member);
+      setEditName(member.name || "");
+      setEditPhone(member.phone || "");
+      setEditEmail(member.email || "");
+    } catch (error) {
+      setMemberMessage(error.message || "Erro ao carregar o cadastro.");
+    } finally {
+      setMemberLoading(false);
+    }
+  }
+
+  // SALVAR ALTERAÇÕES NO BANCO DE DADOS
+  async function saveMember(event) {
+    event.preventDefault();
+
+    if (!selectedMember || !isAdmin) return;
+
+    const normalizedName = editName.trim().replace(/\s+/g, " ");
+    const normalizedPhone = editPhone.trim();
+    const normalizedEmail = editEmail.trim();
+
+    if (normalizedName.length < 3 || normalizedName.length > 120) {
+      setMemberMessage("Informe um nome válido.");
+      return;
+    }
+
+    if (!normalizedPhone) {
+      setMemberMessage("Informe o número de celular.");
+      return;
+    }
+
+    if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      setMemberMessage("Informe um e-mail válido.");
+      return;
+    }
+
+    setMemberSaving(true);
+    setMemberMessage("");
+
+    try {
+      const response = await fetch(
+        `/api/admin/members/${selectedMember.id}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          credentials: "include",
+          body: JSON.stringify({
+            name: normalizedName,
+            phone: normalizedPhone,
+            email: normalizedEmail
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível salvar as alterações.");
+      }
+
+      const updatedMember = data.member || data;
+
+      setSelectedMember(updatedMember);
+      setEditName(updatedMember.name || normalizedName);
+      setEditPhone(updatedMember.phone || normalizedPhone);
+      setEditEmail(updatedMember.email || normalizedEmail);
+      setMemberMode("details");
+      setMemberMessage("Cadastro atualizado com sucesso!");
+
+      await loadMembers(memberSearch);
+    } catch (error) {
+      setMemberMessage(error.message || "Erro ao salvar as alterações.");
+    } finally {
+      setMemberSaving(false);
+    }
+  }
+
+  function closeMemberPanel() {
+    setSelectedMember(null);
+    setMemberMode("");
+    setMemberMessage("");
+    setMemberLoading(false);
   }
 
   async function submit(event) {
@@ -103,9 +247,7 @@ export default function App() {
         mode === "login" ? "/api/login" : "/api/register",
         {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json"
-          },
+          headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({
             phone,
@@ -159,7 +301,6 @@ export default function App() {
 
       const data = await response.json();
       setUser(data.user);
-
       await verifyAdmin();
     } catch {
       setUser(null);
@@ -187,6 +328,7 @@ export default function App() {
       setActiveTab("inicio");
       setMembers([]);
       setMemberSearch("");
+      closeMemberPanel();
       setMessage("Você saiu da sua conta.");
     } catch {
       setMessage("Erro ao sair da conta. Tente novamente.");
@@ -199,16 +341,13 @@ export default function App() {
 
   const styles = `
     * { box-sizing: border-box; }
-
     body {
       margin: 0;
       background: #090d1d;
       color: #fff;
       font-family: Arial, sans-serif;
     }
-
     button, input { font-family: inherit; }
-
     .login-page {
       min-height: 100vh;
       display: flex;
@@ -217,7 +356,6 @@ export default function App() {
       padding: 20px;
       background: radial-gradient(circle at top, #25205a, #090d1d 65%);
     }
-
     .login-card {
       width: 100%;
       max-width: 410px;
@@ -228,20 +366,9 @@ export default function App() {
       box-shadow: 0 15px 50px #0008;
       text-align: center;
     }
-
-    .logo {
-      font-size: 30px;
-      font-weight: 900;
-      letter-spacing: 1px;
-    }
-
-    .logo span { color: #f5c400; }
-
-    .subtitle {
-      color: #aeb5d0;
-      margin-bottom: 30px;
-    }
-
+    .logo { font-size: 30px; font-weight: 900; letter-spacing: 1px; }
+    .logo span, .brand-name span, .banner h1 span { color: #f5c400; }
+    .subtitle { color: #aeb5d0; margin-bottom: 30px; }
     .field {
       display: block;
       text-align: left;
@@ -249,7 +376,6 @@ export default function App() {
       color: #dce0f4;
       font-size: 14px;
     }
-
     .login-input {
       width: 100%;
       padding: 14px;
@@ -259,7 +385,6 @@ export default function App() {
       color: white;
       font-size: 16px;
     }
-
     .primary-button {
       width: 100%;
       padding: 14px;
@@ -272,9 +397,7 @@ export default function App() {
       font-weight: bold;
       cursor: pointer;
     }
-
     .primary-button:disabled { opacity: .6; }
-
     .switch-button {
       display: block;
       margin: 18px auto 0;
@@ -283,14 +406,12 @@ export default function App() {
       color: #bca4ff;
       cursor: pointer;
     }
-
     .message {
       padding: 12px;
       background: #252b45;
       border-radius: 8px;
       overflow-wrap: anywhere;
     }
-
     .pix-notice {
       margin-top: 16px;
       padding: 12px;
@@ -302,13 +423,7 @@ export default function App() {
       line-height: 1.6;
       text-align: left;
     }
-
-    .app {
-      min-height: 100vh;
-      display: flex;
-      background: #090d1d;
-    }
-
+    .app { min-height: 100vh; display: flex; background: #090d1d; }
     .sidebar {
       width: 255px;
       flex-shrink: 0;
@@ -316,26 +431,10 @@ export default function App() {
       background: #10142a;
       border-right: 1px solid #292650;
     }
-
-    .brand {
-      text-align: center;
-      padding: 12px 5px 28px;
-    }
-
+    .brand { text-align: center; padding: 12px 5px 28px; }
     .brand-icon { font-size: 43px; }
-
-    .brand-name {
-      font-size: 25px;
-      font-weight: 900;
-    }
-
-    .brand-name span { color: #f5c400; }
-
-    .brand p {
-      color: #aeb5d0;
-      font-size: 12px;
-    }
-
+    .brand-name { font-size: 25px; font-weight: 900; }
+    .brand p { color: #aeb5d0; font-size: 12px; }
     .nav-button {
       display: flex;
       align-items: center;
@@ -351,20 +450,16 @@ export default function App() {
       font-size: 14px;
       cursor: pointer;
     }
-
     .nav-button.active {
       background: linear-gradient(100deg, #4c0bd9, #761ce9);
       color: white;
     }
-
     .nav-icon { font-size: 19px; }
-
     .admin-nav {
       margin-top: 18px;
       padding-top: 15px;
       border-top: 1px solid #39345f;
     }
-
     .admin-label {
       padding: 5px 12px;
       color: #f5d36a;
@@ -372,7 +467,6 @@ export default function App() {
       font-weight: bold;
       letter-spacing: 1px;
     }
-
     .sidebar-note {
       margin-top: 35px;
       padding: 18px 10px;
@@ -382,13 +476,7 @@ export default function App() {
       color: #f5d34a;
       font-size: 13px;
     }
-
-    .main {
-      flex: 1;
-      min-width: 0;
-      padding: 22px;
-    }
-
+    .main { flex: 1; min-width: 0; padding: 22px; }
     .topbar {
       display: flex;
       justify-content: space-between;
@@ -397,9 +485,7 @@ export default function App() {
       margin-bottom: 20px;
       color: #dce0f4;
     }
-
     .online { color: #35e68b; font-weight: bold; }
-
     .banner {
       display: flex;
       align-items: center;
@@ -412,64 +498,41 @@ export default function App() {
       background: linear-gradient(110deg, #35134f, #111c48 65%, #172b58);
       margin-bottom: 20px;
     }
-
-    .banner h1 {
-      font-size: clamp(25px, 4vw, 42px);
-      margin: 0 0 8px;
-    }
-
-    .banner h1 span { color: #f5c400; }
-
+    .banner h1 { font-size: clamp(25px, 4vw, 42px); margin: 0 0 8px; }
     .banner p { color: #d9d7ef; margin: 0 0 5px; }
-
     .banner-art { font-size: 65px; }
-
     .cards {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 14px;
       margin-bottom: 20px;
     }
-
     .stat-card, .panel {
       padding: 19px;
       border: 1px solid #34315f;
       border-radius: 14px;
       background: #151a32;
     }
-
     .stat-title { color: #b6bdd8; font-size: 13px; }
-
-    .stat-value {
-      margin: 12px 0 5px;
-      font-size: 21px;
-      font-weight: bold;
-    }
-
+    .stat-value { margin: 12px 0 5px; font-size: 21px; font-weight: bold; }
     .stat-note { color: #929bb9; font-size: 12px; }
-
     .content-grid {
       display: grid;
       grid-template-columns: 1.5fr 1fr;
       gap: 16px;
     }
-
     .panel h2 { margin-top: 0; font-size: 19px; }
-
     .welcome {
       border-color: #078d63;
       background: linear-gradient(110deg, #073b32, #11263a);
     }
-
     .welcome p { color: #d3eee6; line-height: 1.6; }
-
     .task-grid {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
       gap: 12px;
       margin: 18px 0;
     }
-
     .task {
       padding: 13px 4px;
       border-radius: 10px;
@@ -477,17 +540,9 @@ export default function App() {
       text-align: center;
       color: #dcd3ff;
     }
-
     .task span { display: block; font-size: 22px; }
-
     .task small { display: block; margin-top: 5px; }
-
-    .muted {
-      color: #aab2ce;
-      font-size: 13px;
-      line-height: 1.6;
-    }
-
+    .muted { color: #aab2ce; font-size: 13px; line-height: 1.6; }
     .status {
       display: inline-block;
       padding: 6px 10px;
@@ -496,22 +551,19 @@ export default function App() {
       color: #f5d36a;
       font-size: 12px;
     }
-
     .donation-panel {
       background: linear-gradient(145deg, #21154a, #151a32);
       border-color: #6245a6;
     }
-
     .section-title { margin: 0 0 18px; }
-
     .placeholder {
       padding: 20px;
       border: 1px dashed #55517c;
       border-radius: 12px;
       color: #b9bfd8;
       line-height: 1.7;
+      white-space: pre-wrap;
     }
-
     .admin-banner {
       padding: 25px;
       margin-bottom: 20px;
@@ -519,25 +571,13 @@ export default function App() {
       border-radius: 14px;
       background: linear-gradient(110deg, #382b12, #211b35 75%);
     }
-
-    .admin-banner h1 {
-      margin: 0 0 8px;
-      color: #f5d36a;
-      font-size: 27px;
-    }
-
-    .admin-banner p {
-      margin: 0;
-      color: #d6cda9;
-      line-height: 1.6;
-    }
-
+    .admin-banner h1 { margin: 0 0 8px; color: #f5d36a; font-size: 27px; }
+    .admin-banner p { margin: 0; color: #d6cda9; line-height: 1.6; }
     .admin-grid {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 15px;
     }
-
     .admin-card {
       min-height: 145px;
       padding: 20px;
@@ -545,26 +585,10 @@ export default function App() {
       border-radius: 13px;
       background: #171b35;
     }
-
-    .admin-card .admin-icon {
-      font-size: 27px;
-      margin-bottom: 12px;
-    }
-
-    .admin-card h3 {
-      margin: 0 0 8px;
-      font-size: 16px;
-    }
-
-    .admin-card p {
-      margin: 0;
-      color: #aab2ce;
-      font-size: 12px;
-      line-height: 1.5;
-    }
-
+    .admin-card .admin-icon { font-size: 27px; margin-bottom: 12px; }
+    .admin-card h3 { margin: 0 0 8px; font-size: 16px; }
+    .admin-card p { margin: 0; color: #aab2ce; font-size: 12px; line-height: 1.5; }
     .admin-card .status { margin-top: 13px; }
-
     .logout-button {
       margin-top: 20px;
       padding: 11px 15px;
@@ -574,33 +598,22 @@ export default function App() {
       color: white;
       cursor: pointer;
     }
-
-    /* TELA DE GERENCIAMENTO DE MEMBROS */
-
     .members-toolbar {
       display: flex;
       gap: 10px;
       align-items: center;
       margin: 18px 0;
     }
-
-    .members-toolbar .login-input {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .members-refresh {
-      padding: 14px 18px;
+    .members-toolbar .login-input { flex: 1; min-width: 0; }
+    .members-refresh, .member-action {
+      padding: 12px 16px;
       border: 1px solid #6852a6;
       border-radius: 9px;
       background: #30205f;
       color: white;
       cursor: pointer;
-      white-space: nowrap;
     }
-
-    .members-refresh:disabled { opacity: .6; }
-
+    .members-refresh:disabled, .member-action:disabled { opacity: .6; cursor: not-allowed; }
     .member-item {
       padding: 17px;
       margin-top: 12px;
@@ -608,24 +621,13 @@ export default function App() {
       border-radius: 12px;
       background: #171b35;
     }
-
-    .member-item h3 {
-      margin: 0 0 12px;
-      font-size: 17px;
-      overflow-wrap: anywhere;
-    }
-
+    .member-item h3 { margin: 0 0 12px; font-size: 17px; overflow-wrap: anywhere; }
     .member-details {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 6px 15px;
     }
-
-    .member-details p {
-      margin: 4px 0;
-      overflow-wrap: anywhere;
-    }
-
+    .member-details p { margin: 4px 0; overflow-wrap: anywhere; }
     .member-status {
       display: inline-block;
       margin-top: 10px;
@@ -635,18 +637,8 @@ export default function App() {
       color: #63e6a8;
       font-size: 12px;
     }
-
-    .member-status.blocked {
-      background: #4a2028;
-      color: #ff9ba5;
-    }
-
-    .members-count {
-      margin: 15px 0;
-      color: #b6bdd8;
-      font-size: 13px;
-    }
-
+    .member-status.blocked { background: #4a2028; color: #ff9ba5; }
+    .members-count { margin: 15px 0; color: #b6bdd8; font-size: 13px; }
     .members-empty {
       padding: 25px;
       margin-top: 15px;
@@ -655,53 +647,57 @@ export default function App() {
       color: #aab2ce;
       text-align: center;
     }
-
+    .member-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 9px;
+      margin-top: 14px;
+    }
+    .member-action.edit { background: #4b3511; border-color: #8b6b22; }
+    .member-editor {
+      margin-top: 18px;
+      padding: 18px;
+      border: 1px solid #514477;
+      border-radius: 12px;
+      background: #10142a;
+    }
+    .member-editor h3 { margin-top: 0; }
+    .member-editor .login-input { margin-bottom: 8px; }
+    .member-feedback { margin-top: 12px; }
+    .member-close {
+      margin-top: 14px;
+      padding: 10px 14px;
+      border: 1px solid #5b4c88;
+      border-radius: 8px;
+      background: transparent;
+      color: white;
+      cursor: pointer;
+    }
     @media (max-width: 1000px) {
       .cards { grid-template-columns: repeat(2, 1fr); }
       .content-grid { grid-template-columns: 1fr; }
       .admin-grid { grid-template-columns: repeat(2, 1fr); }
     }
-
     @media (max-width: 700px) {
       .app { display: block; }
-
       .sidebar {
         width: 100%;
         padding: 10px;
         border-right: 0;
         border-bottom: 1px solid #292650;
       }
-
       .brand { padding: 8px; }
       .brand-icon { font-size: 27px; }
       .brand-name { font-size: 20px; }
       .brand p, .sidebar-note { display: none; }
-
-      .nav-list {
-        display: flex;
-        overflow-x: auto;
-        gap: 5px;
-      }
-
-      .nav-button {
-        width: auto;
-        flex-shrink: 0;
-        padding: 10px;
-        font-size: 12px;
-      }
-
-      .admin-nav {
-        margin-top: 8px;
-        padding-top: 8px;
-      }
-
+      .nav-list { display: flex; overflow-x: auto; gap: 5px; }
+      .nav-button { width: auto; flex-shrink: 0; padding: 10px; font-size: 12px; }
+      .admin-nav { margin-top: 8px; padding-top: 8px; }
       .admin-label { display: none; }
-
       .main { padding: 13px; }
       .banner { padding: 20px; }
       .banner-art { font-size: 40px; }
     }
-
     @media (max-width: 420px) {
       .cards { grid-template-columns: 1fr 1fr; }
       .stat-card { padding: 13px; }
@@ -712,6 +708,8 @@ export default function App() {
       .members-toolbar { flex-direction: column; align-items: stretch; }
       .members-toolbar .login-input { width: 100%; }
       .member-details { grid-template-columns: 1fr; }
+      .member-actions { flex-direction: column; }
+      .member-actions button { width: 100%; }
     }
   `;
 
@@ -724,6 +722,7 @@ export default function App() {
 
           if (id === "membros" && isAdmin) {
             setMemberSearch("");
+            closeMemberPanel();
             loadMembers("");
           }
         }}
@@ -740,19 +739,15 @@ export default function App() {
       return (
         <div className="panel">
           <h2>Acesso não autorizado</h2>
-          <p className="muted">
-            Esta área é exclusiva para administradores.
-          </p>
+          <p className="muted">Esta área é exclusiva para administradores.</p>
         </div>
       );
     }
 
-    // TELA FUNCIONAL DE GERENCIAMENTO DE MEMBROS
     if (activeTab === "membros") {
       return (
         <section className="panel">
           <h2 className="section-title">👥 Gerenciar membros</h2>
-
           <p className="muted">
             Consulte os participantes cadastrados no MOVIESFILMS.
             Pesquise por nome, celular ou e-mail.
@@ -764,17 +759,11 @@ export default function App() {
               type="search"
               placeholder="Pesquisar nome, celular ou e-mail..."
               value={memberSearch}
-              onChange={event => {
-                const value = event.target.value;
-                setMemberSearch(value);
-              }}
+              onChange={event => setMemberSearch(event.target.value)}
               onKeyDown={event => {
-                if (event.key === "Enter") {
-                  loadMembers(memberSearch);
-                }
+                if (event.key === "Enter") loadMembers(memberSearch);
               }}
             />
-
             <button
               className="members-refresh"
               onClick={() => loadMembers(memberSearch)}
@@ -788,6 +777,7 @@ export default function App() {
             className="members-refresh"
             onClick={() => {
               setMemberSearch("");
+              closeMemberPanel();
               loadMembers("");
             }}
             disabled={membersLoading}
@@ -795,9 +785,7 @@ export default function App() {
             Limpar pesquisa e atualizar
           </button>
 
-          {membersError && (
-            <p className="message">{membersError}</p>
-          )}
+          {membersError && <p className="message">{membersError}</p>}
 
           <div className="members-count">
             {membersLoading
@@ -806,53 +794,138 @@ export default function App() {
           </div>
 
           {!membersLoading && members.length === 0 && !membersError && (
-            <div className="members-empty">
-              Nenhum membro encontrado.
-            </div>
+            <div className="members-empty">Nenhum membro encontrado.</div>
           )}
 
           {members.map(member => (
             <article className="member-item" key={member.id}>
-              <h3>
-                {member.name || "Nome ainda não informado"}
-              </h3>
+              <h3>{member.name || "Nome ainda não informado"}</h3>
 
               <div className="member-details">
+                <p className="muted">Código: {member.id}</p>
+                <p className="muted">Celular: {member.phone || "Não informado"}</p>
+                <p className="muted">E-mail: {member.email || "Não informado"}</p>
                 <p className="muted">
-                  Código: {member.id}
-                </p>
-
-                <p className="muted">
-                  Celular: {member.phone || "Não informado"}
-                </p>
-
-                <p className="muted">
-                  E-mail: {member.email || "Não informado"}
-                </p>
-
-                <p className="muted">
-                  Tipo: {member.role === "admin"
-                    ? "Administrador"
-                    : "Membro"}
+                  Tipo: {member.role === "admin" ? "Administrador" : "Membro"}
                 </p>
               </div>
 
-              <span
-                className={
-                  member.status === "active"
-                    ? "member-status"
-                    : "member-status blocked"
-                }
-              >
+              <span className={
+                member.status === "active"
+                  ? "member-status"
+                  : "member-status blocked"
+              }>
                 {member.status === "active" ? "Ativo" : "Bloqueado"}
               </span>
+
+              <div className="member-actions">
+                <button
+                  className="member-action"
+                  onClick={() => viewMember(member.id)}
+                >
+                  Ver detalhes
+                </button>
+                <button
+                  className="member-action edit"
+                  onClick={() => editMember(member.id)}
+                >
+                  Editar cadastro
+                </button>
+              </div>
             </article>
           ))}
 
+          {memberMode && (
+            <section className="member-editor">
+              <h3>
+                {memberMode === "edit" ? "✏️ Editar cadastro" : "👤 Detalhes do membro"}
+              </h3>
+
+              {memberLoading && (
+                <p className="muted">Carregando informações do cadastro...</p>
+              )}
+
+              {memberMessage && (
+                <p className="message member-feedback">{memberMessage}</p>
+              )}
+
+              {!memberLoading && selectedMember && memberMode === "details" && (
+                <>
+                  <div className="member-details">
+                    <p className="muted">Código: {selectedMember.id}</p>
+                    <p className="muted">Nome: {selectedMember.name || "Não informado"}</p>
+                    <p className="muted">Celular: {selectedMember.phone || "Não informado"}</p>
+                    <p className="muted">E-mail: {selectedMember.email || "Não informado"}</p>
+                    <p className="muted">
+                      Tipo de conta: {selectedMember.role === "admin" ? "Administrador" : "Membro"}
+                    </p>
+                    <p className="muted">
+                      Situação: {selectedMember.status === "active" ? "Ativo" : "Bloqueado"}
+                    </p>
+                  </div>
+                  <button
+                    className="member-action edit"
+                    onClick={() => editMember(selectedMember.id)}
+                  >
+                    Editar este cadastro
+                  </button>
+                </>
+              )}
+
+              {!memberLoading && selectedMember && memberMode === "edit" && (
+                <form onSubmit={saveMember}>
+                  <label className="field">Nome completo</label>
+                  <input
+                    className="login-input"
+                    type="text"
+                    value={editName}
+                    onChange={event => setEditName(event.target.value)}
+                    minLength={3}
+                    maxLength={120}
+                    required
+                  />
+
+                  <label className="field">Número de celular</label>
+                  <input
+                    className="login-input"
+                    type="tel"
+                    value={editPhone}
+                    onChange={event => setEditPhone(event.target.value)}
+                    required
+                  />
+
+                  <label className="field">E-mail</label>
+                  <input
+                    className="login-input"
+                    type="email"
+                    value={editEmail}
+                    onChange={event => setEditEmail(event.target.value)}
+                    required
+                  />
+
+                  <p className="muted">
+                    Esta edição altera somente nome, celular e e-mail.
+                    O tipo de conta, o status e a senha não serão modificados.
+                  </p>
+
+                  <button
+                    className="primary-button"
+                    type="submit"
+                    disabled={memberSaving}
+                  >
+                    {memberSaving ? "Salvando..." : "Salvar alterações"}
+                  </button>
+                </form>
+              )}
+
+              <button className="member-close" onClick={closeMemberPanel}>
+                Fechar
+              </button>
+            </section>
+          )}
+
           <p className="muted" style={{ marginTop: 18 }}>
             A listagem consulta até 100 contas por vez.
-            A edição de dados e o bloqueio de contas serão
-            implementados em uma próxima etapa.
           </p>
         </section>
       );
@@ -876,35 +949,30 @@ export default function App() {
               <p>Consultar e administrar as contas dos participantes.</p>
               <span className="status">Consulta disponível</span>
             </div>
-
             <div className="admin-card">
               <div className="admin-icon">📋</div>
               <h3>Aprovar participantes</h3>
-              <p>Analyser solicitações de entrada na plataforma.</p>
+              <p>Analisar solicitações de entrada na plataforma.</p>
               <span className="status">Em desenvolvimento</span>
             </div>
-
             <div className="admin-card">
               <div className="admin-icon">✉️</div>
               <h3>Controle de convites</h3>
               <p>Autorizar ou revogar permissões de convite.</p>
               <span className="status">Em desenvolvimento</span>
             </div>
-
             <div className="admin-card">
               <div className="admin-icon">🎬</div>
               <h3>Gerenciar tarefas</h3>
               <p>Organizar a biblioteca de vídeos e as tarefas diárias.</p>
               <span className="status">Em desenvolvimento</span>
             </div>
-
             <div className="admin-card">
               <div className="admin-icon">💰</div>
               <h3>Controle financeiro</h3>
               <p>Consultar movimentações e acompanhar os registros financeiros.</p>
               <span className="status">Em desenvolvimento</span>
             </div>
-
             <div className="admin-card">
               <div className="admin-icon">💜</div>
               <h3>Fundo de Apoio</h3>
@@ -940,7 +1008,6 @@ export default function App() {
     };
 
     const section = adminSections[activeTab];
-
     if (!section) return null;
 
     return (
@@ -974,19 +1041,16 @@ export default function App() {
               <div className="stat-value">Em preparação</div>
               <div className="stat-note">Consulte as regras futuramente.</div>
             </div>
-
             <div className="stat-card">
               <div className="stat-title">💰 Seu saldo</div>
               <div className="stat-value">Não disponível</div>
               <div className="stat-note">Área financeira em preparação.</div>
             </div>
-
             <div className="stat-card">
               <div className="stat-title">💜 Fundo de Apoio</div>
               <div className="stat-value">Em preparação</div>
               <div className="stat-note">Contribuição voluntária.</div>
             </div>
-
             <div className="stat-card">
               <div className="stat-title">📊 Doações</div>
               <div className="stat-value">Em preparação</div>
@@ -1012,7 +1076,6 @@ export default function App() {
                   Prévia da área de tarefas. A execução e a validação
                   ainda não estão ativadas.
                 </p>
-
                 <div className="task-grid">
                   {Array.from({ length: 10 }, (_, i) => (
                     <div className="task" key={i}>
@@ -1021,7 +1084,6 @@ export default function App() {
                     </div>
                   ))}
                 </div>
-
                 <span className="status">Tarefas ainda não liberadas</span>
               </div>
             </div>
@@ -1075,7 +1137,6 @@ export default function App() {
     };
 
     const section = sections[activeTab];
-
     if (!section) return null;
 
     return (
@@ -1105,9 +1166,7 @@ export default function App() {
             <div className="logo">MOVIES<span>FILMS</span></div>
             <p className="subtitle">Sua recompensa, seu progresso.</p>
             <h2>Recuperar senha</h2>
-            <p className="muted">
-              Informe o e-mail cadastrado na sua conta.
-            </p>
+            <p className="muted">Informe o e-mail cadastrado na sua conta.</p>
 
             <form onSubmit={async e => {
               e.preventDefault();
@@ -1122,7 +1181,6 @@ export default function App() {
                 });
 
                 const data = await response.json();
-
                 setMessage(
                   data.message || data.error ||
                   "Não foi possível processar a solicitação."
@@ -1163,9 +1221,7 @@ export default function App() {
           <aside className="sidebar">
             <div className="brand">
               <div className="brand-icon">🎬</div>
-              <div className="brand-name">
-                MOVIES<span>FILMS</span>
-              </div>
+              <div className="brand-name">MOVIES<span>FILMS</span></div>
               <p>Sua recompensa, seu progresso.</p>
             </div>
 
@@ -1212,11 +1268,9 @@ export default function App() {
               </span>
             </header>
 
-            {isAdmin ? (
-              activeTab === "inicio" ? memberContent() : adminContent()
-            ) : (
-              memberContent()
-            )}
+            {isAdmin
+              ? activeTab === "inicio" ? memberContent() : adminContent()
+              : memberContent()}
           </main>
         </div>
       ) : (
@@ -1225,9 +1279,7 @@ export default function App() {
             <div className="logo">MOVIES<span>FILMS</span></div>
             <p className="subtitle">Sua recompensa, seu progresso.</p>
 
-            <h2>
-              {mode === "login" ? "Entrar na conta" : "Criar sua conta"}
-            </h2>
+            <h2>{mode === "login" ? "Entrar na conta" : "Criar sua conta"}</h2>
 
             <form onSubmit={submit}>
               {mode === "register" && (
@@ -1244,7 +1296,6 @@ export default function App() {
                     autoComplete="name"
                     required
                   />
-
                   <div className="pix-notice">
                     Atenção: informe seu nome completo exatamente como
                     aparece no cadastro da sua conta Pix. Os pagamentos
@@ -1345,7 +1396,6 @@ export default function App() {
             </button>
 
             {message && <p className="message">{message}</p>}
-
             <p className="muted">© 2027 MOVIESFILMS</p>
           </section>
         </main>
