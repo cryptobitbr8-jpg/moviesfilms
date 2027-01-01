@@ -118,26 +118,51 @@ export default function App() {
     <form
       onSubmit={e => {
         e.preventDefault();
-        setMessage("O envio do link de recuperação será habilitado em breve.");
-      }}
-    >
-      <label style={styles.label}>
-        E-mail cadastrado
-      </label>
+       
+<form
+  onSubmit={async e => {
+    e.preventDefault();
+    setMessage("Enviando solicitação...");
 
-      <input
-        style={styles.input}
-        type="email"
-        placeholder="seuemail@exemplo.com"
-        value={recoveryEmail}
-        onChange={e => setRecoveryEmail(e.target.value)}
-        required
-      />
+    try {
+      const response = await fetch("/api/forgot-password", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          email: recoveryEmail
+        })
+      });
 
-      <button style={styles.button}>
-        Solicitar recuperação
-      </button>
-    </form>
+      const data = await response.json();
+
+      setMessage(
+        data.message || data.error || "Não foi possível processar a solicitação."
+      );
+    } catch (error) {
+      setMessage("Erro de conexão. Tente novamente.");
+    }
+  }}
+>
+  <label style={styles.label}>
+    E-mail cadastrado
+  </label>
+
+  <input
+    style={styles.input}
+    type="email"
+    placeholder="seuemail@exemplo.com"
+    value={recoveryEmail}
+    onChange={e => setRecoveryEmail(e.target.value)}
+    required
+  />
+
+  <button style={styles.button} type="submit">
+    Solicitar recuperação
+  </button>
+</form>
+
 
     <button
       style={styles.switch}
