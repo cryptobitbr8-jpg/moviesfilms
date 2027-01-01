@@ -86,6 +86,7 @@ async function verifyPassword(password, stored) {
     if (derived.length !== original.length) return false;
 
     let difference = 0;
+
     for (let i = 0; i < derived.length; i++) {
       difference |= derived[i] ^ original[i];
     }
@@ -99,6 +100,7 @@ async function verifyPassword(password, stored) {
 function getToken(request) {
   const cookie = request.headers.get("Cookie") || "";
   const match = cookie.match(/(?:^|;\s*)mf_session=([a-f0-9]{64})/);
+
   return match ? match[1] : null;
 }
 
@@ -129,18 +131,19 @@ async function createSession(env, userId) {
 
 async function getSessionUser(request, env) {
   const token = getToken(request);
+
   if (!token) return null;
 
   const tokenHash = await sha256(token);
 
   const result = await env.DB.prepare(`
     SELECT
-  users.id,
-  users.phone,
-  users.email,
-  users.status,
-  users.role
-FROM user_sessions
+      users.id,
+      users.phone,
+      users.email,
+      users.status,
+      users.role
+    FROM user_sessions
     JOIN users ON users.id = user_sessions.user_id
     WHERE user_sessions.token_hash = ?
       AND user_sessions.expires_at > ?
@@ -349,8 +352,7 @@ export default {
           VALUES (?, ?, ?)
         `).bind(tokenHash, user.id, expiresAt).run();
 
-        // O envio do link por e-mail será integrado ao Resend
-        // depois que o domínio de envio estiver verificado.
+        // O envio do link por e-mail ainda não está integrado.
         // O token não é enviado ao navegador nem exibido publicamente.
 
         return json({
@@ -425,6 +427,28 @@ export default {
         return json({
           success: true,
           message: "Senha alterada com sucesso. Entre novamente."
+        });
+      }
+
+      // VERIFICAR ACESSO ADMINISTRATIVO
+      if (
+        url.pathname === "/api/admin/check" &&
+        request.method === "GET"
+      ) {
+        const user = await getSessionUser(request, env);
+
+        if (!user) {
+          return json({ error: "Faça login novamente." }, 401);
+        }
+
+        if (user.role !== "admin") {
+          return json({ error: "Acesso não autorizado." }, 403);
+        }
+
+        return json({
+          success: true,
+          admin: true,
+          message: "Acesso administrativo confirmado."
         });
       }
 
