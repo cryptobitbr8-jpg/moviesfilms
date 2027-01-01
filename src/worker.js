@@ -368,7 +368,7 @@ export default {
         );
       }
 
-      // SOLICITAR RECUPERAÇÃO DE SENHA
+      // SOLICITAR RECUPERAÇÃO DE SENHA E ENVIAR E-MAIL
       if (
         url.pathname === "/api/forgot-password" &&
         request.method === "POST"
@@ -424,7 +424,58 @@ export default {
           VALUES (?, ?, ?)
         `).bind(tokenHash, user.id, expiresAt).run();
 
-        // O envio do link por e-mail ainda não está integrado.
+        // CONFIRMAR CONFIGURAÇÃO DO SERVIÇO DE E-MAIL
+        if (
+          !env.MOVIESFILMS_EMAIL_URL ||
+          !env.MOVIESFILMS_API_SECRET
+        ) {
+          await env.DB.prepare(
+            "DELETE FROM password_resets WHERE token_hash = ? AND used_at IS NULL"
+          ).bind(tokenHash).run();
+
+          console.error("Configuração do serviço de e-mail ausente.");
+
+          return json({
+            success: true,
+            message: genericMessage
+          });
+        }
+
+        // GERAR LINK DE RECUPERAÇÃO
+        const resetUrl =
+          `${url.origin}/?reset=${encodeURIComponent(resetToken)}`;
+
+        // ENVIAR SOLICITAÇÃO AO GOOGLE APPS SCRIPT
+        try {
+          const emailResponse = await fetch(env.MOVIESFILMS_EMAIL_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              secret: env.MOVIESFILMS_API_SECRET,
+              email,
+              resetUrl
+            }),
+            redirect: "follow"
+          });
+
+          const emailData = await emailResponse.json();
+
+          if (!emailResponse.ok || emailData.success !== true) {
+            await env.DB.prepare(
+              "DELETE FROM password_resets WHERE token_hash = ? AND used_at IS NULL"
+            ).bind(tokenHash).run();
+
+            console.error("O serviço de e-mail não confirmou o envio.");
+          }
+        } catch (emailError) {
+          await env.DB.prepare(
+            "DELETE FROM password_resets WHERE token_hash = ? AND used_at IS NULL"
+          ).bind(tokenHash).run();
+
+          console.error("Falha na comunicação com o serviço de e-mail.");
+        }
 
         return json({
           success: true,
