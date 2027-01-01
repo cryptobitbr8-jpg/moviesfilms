@@ -112,6 +112,7 @@ function clearCookie() {
 
 async function createSession(env, userId) {
   const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+
   const token = Array.from(tokenBytes)
     .map(byte => byte.toString(16).padStart(2, "0"))
     .join("");
@@ -149,6 +150,7 @@ export default {
     const url = new URL(request.url);
 
     try {
+      // STATUS DO SISTEMA
       if (url.pathname === "/api/status" && request.method === "GET") {
         const result = await env.DB.prepare(
           "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name"
@@ -162,21 +164,17 @@ export default {
         });
       }
 
+      // CADASTRO
       if (url.pathname === "/api/register" && request.method === "POST") {
         const body = await request.json();
+
         const phone = String(body.phone || "").replace(/\D/g, "");
         const email = String(body.email || "").trim().toLowerCase();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-  return json({ error: "Informe um e-mail válido." }, 400);
-}
-   const existingEmail = await env.DB.prepare(
-  "SELECT id FROM users WHERE email = ?"
-).bind(email).first();
-
-if (existingEmail) {
-  return json({ error: "Este e-mail já possui cadastro." }, 409);
-}
         const password = String(body.password || "");
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return json({ error: "Informe um e-mail válido." }, 400);
+        }
 
         if (phone.length < 10 || phone.length > 13) {
           return json({ error: "Informe um número de celular válido." }, 400);
@@ -184,6 +182,14 @@ if (existingEmail) {
 
         if (password.length < 8 || password.length > 72) {
           return json({ error: "A senha deve ter entre 8 e 72 caracteres." }, 400);
+        }
+
+        const existingEmail = await env.DB.prepare(
+          "SELECT id FROM users WHERE email = ?"
+        ).bind(email).first();
+
+        if (existingEmail) {
+          return json({ error: "Este e-mail já possui cadastro." }, 409);
         }
 
         const existing = await env.DB.prepare(
@@ -197,8 +203,8 @@ if (existingEmail) {
         const passwordHash = await hashPassword(password);
 
         const result = await env.DB.prepare(
-  "INSERT INTO users (phone, email, password_hash) VALUES (?, ?, ?)"
-).bind(phone, email, passwordHash).run();
+          "INSERT INTO users (phone, email, password_hash) VALUES (?, ?, ?)"
+        ).bind(phone, email, passwordHash).run();
 
         const userId = result.meta.last_row_id;
         const token = await createSession(env, userId);
@@ -214,8 +220,10 @@ if (existingEmail) {
         );
       }
 
+      // LOGIN
       if (url.pathname === "/api/login" && request.method === "POST") {
         const body = await request.json();
+
         const phone = String(body.phone || "").replace(/\D/g, "");
         const password = String(body.password || "");
 
@@ -248,6 +256,7 @@ if (existingEmail) {
         );
       }
 
+      // CONSULTAR SESSÃO
       if (url.pathname === "/api/me" && request.method === "GET") {
         const user = await getSessionUser(request, env);
 
@@ -258,6 +267,7 @@ if (existingEmail) {
         return json({ success: true, user });
       }
 
+      // SAIR DA CONTA
       if (url.pathname === "/api/logout" && request.method === "POST") {
         const token = getToken(request);
 
@@ -276,10 +286,149 @@ if (existingEmail) {
         );
       }
 
+      // SOLICITAR RECUPERAÇÃO DE SENHA
+      if (
+        url.pathname === "/api/forgot-password" &&
+        request.method === "POST"
+      ) {
+        const body = await request.json();
+        const email = String(body.email || "").trim().toLowerCase();
+
+        const genericMessage =
+          "Se o e-mail estiver cadastrado, a solicitação de recuperação será processada.";
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return json({ success: true, message: genericMessage });
+        }
+
+        const user = await env.DB.prepare(
+          "SELECT id FROM users WHERE email = ? AND status = 'active'"
+        ).bind(email).first();
+
+        if (!user) {
+          return json({ success: true, message: genericMessage });
+        }
+
+        const recentRequests = await env.DB.prepare(`
+          SELECT COUNT(*) AS total
+          FROM password_resets
+          WHERE user_id = ?
+            AND created_at >= datetime('now', '-15 minutes')
+        `).bind(user.id).first();
+
+        if (Number(recentRequests?.total || 0) >= 3) {
+          return json({ success: true, message: genericMessage });
+        }
+
+        const randomBytes = crypto.getRandomValues(
+          new Uint8Array(32)
+        );
+
+        const resetToken = Array.from(randomBytes)
+          .map(byte => byte.toString(16).padStart(2, "0"))
+          .join("");
+
+        const tokenHash = await sha256(resetToken);
+
+        const expiresAt = new Date(
+          Date.now() + 30 * 60 * 1000
+        ).toISOString();
+
+        await env.DB.prepare(
+          "DELETE FROM password_resets WHERE user_id = ? AND used_at IS NULL"
+        ).bind(user.id).run();
+
+        await env.DB.prepare(`
+          INSERT INTO password_resets
+          (token_hash, user_id, expires_at)
+          VALUES (?, ?, ?)
+        `).bind(tokenHash, user.id, expiresAt).run();
+
+        // O envio do link por e-mail será integrado ao Resend
+        // depois que o domínio de envio estiver verificado.
+        // O token não é enviado ao navegador nem exibido publicamente.
+
+        return json({
+          success: true,
+          message: genericMessage
+        });
+      }
+
+      // REDEFINIR SENHA COM TOKEN
+      if (
+        url.pathname === "/api/reset-password" &&
+        request.method === "POST"
+      ) {
+        const body = await request.json();
+
+        const token = String(body.token || "");
+        const password = String(body.password || "");
+
+        if (!/^[a-f0-9]{64}$/.test(token)) {
+          return json({
+            error: "Link de recuperação inválido ou expirado."
+          }, 400);
+        }
+
+        if (password.length < 8 || password.length > 72) {
+          return json({
+            error: "A senha deve ter entre 8 e 72 caracteres."
+          }, 400);
+        }
+
+        const tokenHash = await sha256(token);
+
+        const reset = await env.DB.prepare(`
+          SELECT user_id
+          FROM password_resets
+          WHERE token_hash = ?
+            AND used_at IS NULL
+            AND expires_at > ?
+        `).bind(tokenHash, new Date().toISOString()).first();
+
+        if (!reset) {
+          return json({
+            error: "Link de recuperação inválido ou expirado."
+          }, 400);
+        }
+
+        const passwordHash = await hashPassword(password);
+
+        const result = await env.DB.prepare(`
+          UPDATE password_resets
+          SET used_at = CURRENT_TIMESTAMP
+          WHERE token_hash = ?
+            AND used_at IS NULL
+            AND expires_at > ?
+        `).bind(tokenHash, new Date().toISOString()).run();
+
+        if (result.meta.changes !== 1) {
+          return json({
+            error: "Link de recuperação inválido ou expirado."
+          }, 400);
+        }
+
+        await env.DB.prepare(
+          "UPDATE users SET password_hash = ? WHERE id = ?"
+        ).bind(passwordHash, reset.user_id).run();
+
+        // Encerra todas as sessões anteriores da conta.
+        await env.DB.prepare(
+          "DELETE FROM user_sessions WHERE user_id = ?"
+        ).bind(reset.user_id).run();
+
+        return json({
+          success: true,
+          message: "Senha alterada com sucesso. Entre novamente."
+        });
+      }
+
+      // ROTAS DE API INEXISTENTES
       if (url.pathname.startsWith("/api/")) {
         return json({ error: "Rota não encontrada." }, 404);
       }
 
+      // ABRIR O SITE
       return env.ASSETS.fetch(request);
 
     } catch (error) {
