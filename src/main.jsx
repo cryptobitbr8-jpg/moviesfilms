@@ -107,7 +107,8 @@ export default function App() {
           Sua recompensa, seu progresso.
         </p>
 
-        {recoveryMode ? (
+       
+{recoveryMode ? (
   <>
     <h2>Recuperar senha</h2>
 
@@ -116,53 +117,50 @@ export default function App() {
     </p>
 
     <form
-      onSubmit={e => {
+      onSubmit={async e => {
         e.preventDefault();
-       
-<form
-  onSubmit={async e => {
-    e.preventDefault();
-    setMessage("Enviando solicitação...");
+        setMessage("Enviando solicitação...");
 
-    try {
-      const response = await fetch("/api/forgot-password", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          email: recoveryEmail
-        })
-      });
+        try {
+          const response = await fetch("/api/forgot-password", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              email: recoveryEmail
+            })
+          });
 
-      const data = await response.json();
+          const data = await response.json();
 
-      setMessage(
-        data.message || data.error || "Não foi possível processar a solicitação."
-      );
-    } catch (error) {
-      setMessage("Erro de conexão. Tente novamente.");
-    }
-  }}
->
-  <label style={styles.label}>
-    E-mail cadastrado
-  </label>
+          setMessage(
+            data.message ||
+            data.error ||
+            "Não foi possível processar a solicitação."
+          );
+        } catch (error) {
+          setMessage("Erro de conexão. Tente novamente.");
+        }
+      }}
+    >
+      <label style={styles.label}>
+        E-mail cadastrado
+      </label>
 
-  <input
-    style={styles.input}
-    type="email"
-    placeholder="seuemail@exemplo.com"
-    value={recoveryEmail}
-    onChange={e => setRecoveryEmail(e.target.value)}
-    required
-  />
+      <input
+        style={styles.input}
+        type="email"
+        placeholder="seuemail@exemplo.com"
+        value={recoveryEmail}
+        onChange={e => setRecoveryEmail(e.target.value)}
+        required
+      />
 
-  <button style={styles.button} type="submit">
-    Solicitar recuperação
-  </button>
-</form>
-
+      <button style={styles.button} type="submit">
+        Solicitar recuperação
+      </button>
+    </form>
 
     <button
       style={styles.switch}
@@ -175,6 +173,7 @@ export default function App() {
     </button>
   </>
 ) : user ? (
+
           <>
             <h2>Bem-vindo!</h2>
             <p>Celular: {user.phone}</p>
