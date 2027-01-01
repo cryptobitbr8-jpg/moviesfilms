@@ -134,8 +134,13 @@ async function getSessionUser(request, env) {
   const tokenHash = await sha256(token);
 
   const result = await env.DB.prepare(`
-    SELECT users.id, users.phone, users.status
-    FROM user_sessions
+    SELECT
+  users.id,
+  users.phone,
+  users.email,
+  users.status,
+  users.role
+FROM user_sessions
     JOIN users ON users.id = user_sessions.user_id
     WHERE user_sessions.token_hash = ?
       AND user_sessions.expires_at > ?
