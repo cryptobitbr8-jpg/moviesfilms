@@ -181,7 +181,19 @@ export default function App() {
                   : mode === "login"
                     ? "Entrar"
                     : "Cadastrar"}
-              </button>
+             </button>
+
+              {mode === "login" && (
+                <button
+                  type="button"
+                  style={styles.switch}
+                  onClick={() => {
+                    setMessage("A recuperação de senha será disponibilizada em breve.");
+                  }}
+                >
+                  Esqueceu sua senha?
+                </button>
+              )}
             </form>
 
             <button
