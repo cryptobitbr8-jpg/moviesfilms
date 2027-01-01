@@ -4,8 +4,10 @@ import { createRoot } from "react-dom/client";
 
 export default function App() {
   const [mode, setMode] = useState("login");
+  const [recoveryMode, setRecoveryMode] = useState(false);
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [recoveryEmail, setRecoveryEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [user, setUser] = useState(null);
@@ -105,7 +107,49 @@ export default function App() {
           Sua recompensa, seu progresso.
         </p>
 
-        {user ? (
+        {recoveryMode ? (
+  <>
+    <h2>Recuperar senha</h2>
+
+    <p>
+      Informe o e-mail cadastrado na sua conta.
+    </p>
+
+    <form
+      onSubmit={e => {
+        e.preventDefault();
+        setMessage("O envio do link de recuperação será habilitado em breve.");
+      }}
+    >
+      <label style={styles.label}>
+        E-mail cadastrado
+      </label>
+
+      <input
+        style={styles.input}
+        type="email"
+        placeholder="seuemail@exemplo.com"
+        value={recoveryEmail}
+        onChange={e => setRecoveryEmail(e.target.value)}
+        required
+      />
+
+      <button style={styles.button}>
+        Solicitar recuperação
+      </button>
+    </form>
+
+    <button
+      style={styles.switch}
+      onClick={() => {
+        setRecoveryMode(false);
+        setMessage("");
+      }}
+    >
+      Voltar ao login
+    </button>
+  </>
+) : user ? (
           <>
             <h2>Bem-vindo!</h2>
             <p>Celular: {user.phone}</p>
@@ -187,9 +231,10 @@ export default function App() {
                 <button
                   type="button"
                   style={styles.switch}
-                  onClick={() => {
-                    setMessage("A recuperação de senha será disponibilizada em breve.");
-                  }}
+                 onClick={() => {
+  setRecoveryMode(true);
+  setMessage("");
+}}
                 >
                   Esqueceu sua senha?
                 </button>
