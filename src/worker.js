@@ -503,6 +503,124 @@ export default {
         });
       }
 
+      // VER DETALHES OU EDITAR MEMBRO - SOMENTE ADMINISTRADOR
+      const memberRoute = url.pathname.match(
+        /^\/api\/admin\/members\/(\d+)$/
+      );
+
+      if (
+        memberRoute &&
+        (request.method === "GET" || request.method === "PATCH")
+      ) {
+        const access = await requireAdmin(request, env);
+
+        if (access.error) return access.error;
+
+        const memberId = Number(memberRoute[1]);
+
+        if (!Number.isSafeInteger(memberId) || memberId <= 0) {
+          return json({ error: "Código de membro inválido." }, 400);
+        }
+
+        // CONSULTAR DADOS DO MEMBRO
+        if (request.method === "GET") {
+          const member = await env.DB.prepare(`
+            SELECT id, name, phone, email, status, role
+            FROM users
+            WHERE id = ?
+          `).bind(memberId).first();
+
+          if (!member) {
+            return json({ error: "Membro não encontrado." }, 404);
+          }
+
+          return json({
+            success: true,
+            member
+          });
+        }
+
+        // ATUALIZAR DADOS DO MEMBRO
+        let body;
+
+        try {
+          body = await request.json();
+        } catch {
+          return json({ error: "Dados enviados inválidos." }, 400);
+        }
+
+        const name = String(body.name || "")
+          .trim()
+          .replace(/\s+/g, " ");
+
+        const phone = String(body.phone || "").replace(/\D/g, "");
+        const email = String(body.email || "").trim().toLowerCase();
+
+        if (name.length < 3 || name.length > 120) {
+          return json({
+            error: "O nome deve ter entre 3 e 120 caracteres."
+          }, 400);
+        }
+
+        if (phone.length < 10 || phone.length > 13) {
+          return json({
+            error: "Informe um número de celular válido."
+          }, 400);
+        }
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return json({
+            error: "Informe um e-mail válido."
+          }, 400);
+        }
+
+        const memberExists = await env.DB.prepare(
+          "SELECT id FROM users WHERE id = ?"
+        ).bind(memberId).first();
+
+        if (!memberExists) {
+          return json({ error: "Membro não encontrado." }, 404);
+        }
+
+        const duplicatePhone = await env.DB.prepare(
+          "SELECT id FROM users WHERE phone = ? AND id != ?"
+        ).bind(phone, memberId).first();
+
+        if (duplicatePhone) {
+          return json({
+            error: "Este celular já pertence a outra conta."
+          }, 409);
+        }
+
+        const duplicateEmail = await env.DB.prepare(
+          "SELECT id FROM users WHERE email = ? AND id != ?"
+        ).bind(email, memberId).first();
+
+        if (duplicateEmail) {
+          return json({
+            error: "Este e-mail já pertence a outra conta."
+          }, 409);
+        }
+
+        await env.DB.prepare(`
+          UPDATE users
+          SET name = ?, phone = ?, email = ?
+          WHERE id = ?
+        `).bind(name, phone, email, memberId).run();
+
+        const updatedMember = await env.DB.prepare(`
+          SELECT id, name, phone, email, status, role
+          FROM users
+          WHERE id = ?
+        `).bind(memberId).first();
+
+        return json({
+          success: true,
+          message: "Cadastro atualizado com sucesso.",
+          member: updatedMember
+        });
+      }
+
       // LISTAR E PESQUISAR MEMBROS - SOMENTE ADMINISTRADOR
       if (
         url.pathname === "/api/admin/members" &&
