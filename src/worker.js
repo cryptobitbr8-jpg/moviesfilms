@@ -191,7 +191,7 @@ export default {
         });
       }
 
-      // CADASTRO
+      // CADASTRO: NOVAS CONTAS FICAM PENDENTES
       if (url.pathname === "/api/register" && request.method === "POST") {
         const body = await request.json();
 
@@ -204,9 +204,7 @@ export default {
         const password = String(body.password || "");
 
         if (name.length < 3 || name.length > 120) {
-          return json({
-            error: "Informe seu nome completo."
-          }, 400);
+          return json({ error: "Informe seu nome completo." }, 400);
         }
 
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -246,28 +244,29 @@ export default {
         const passwordHash = await hashPassword(password);
 
         const result = await env.DB.prepare(`
-          INSERT INTO users (name, phone, email, password_hash)
-          VALUES (?, ?, ?, ?)
+          INSERT INTO users (
+            name,
+            phone,
+            email,
+            password_hash,
+            status,
+            role
+          )
+          VALUES (?, ?, ?, ?, 'pending', 'member')
         `).bind(name, phone, email, passwordHash).run();
 
-        const userId = result.meta.last_row_id;
-        const token = await createSession(env, userId);
-
-        return json(
-          {
-            success: true,
-            message: "Cadastro realizado com sucesso.",
-            user: {
-              id: userId,
-              name,
-              phone,
-              email,
-              role: "member"
-            }
-          },
-          201,
-          { "Set-Cookie": sessionCookie(token) }
-        );
+        return json({
+          success: true,
+          pending: true,
+          message: "Solicitação enviada! Aguarde a aprovação do administrador.",
+          application: {
+            id: result.meta.last_row_id,
+            name,
+            phone,
+            email,
+            status: "pending"
+          }
+        }, 201);
       }
 
       // LOGIN
@@ -289,14 +288,30 @@ export default {
           WHERE phone = ?
         `).bind(phone).first();
 
-        if (
-          !user ||
-          user.status !== "active" ||
-          !(await verifyPassword(password, user.password_hash))
-        ) {
+        if (!user || !(await verifyPassword(password, user.password_hash))) {
           return json({
             error: "Celular ou senha incorretos."
           }, 401);
+        }
+
+        if (user.status === "pending") {
+          return json({
+            error: "Seu cadastro está aguardando aprovação do administrador.",
+            pending: true
+          }, 403);
+        }
+
+        if (user.status === "rejected") {
+          return json({
+            error: "Sua solicitação de cadastro não foi aprovada.",
+            rejected: true
+          }, 403);
+        }
+
+        if (user.status !== "active") {
+          return json({
+            error: "Não foi possível liberar o acesso a esta conta."
+          }, 403);
         }
 
         const token = await createSession(env, user.id);
@@ -387,9 +402,7 @@ export default {
           return json({ success: true, message: genericMessage });
         }
 
-        const randomBytes = crypto.getRandomValues(
-          new Uint8Array(32)
-        );
+        const randomBytes = crypto.getRandomValues(new Uint8Array(32));
 
         const resetToken = Array.from(randomBytes)
           .map(byte => byte.toString(16).padStart(2, "0"))
@@ -457,8 +470,6 @@ export default {
           }, 400);
         }
 
-        const passwordHash = await hashPassword(password);
-
         const result = await env.DB.prepare(`
           UPDATE password_resets
           SET used_at = CURRENT_TIMESTAMP
@@ -472,6 +483,8 @@ export default {
             error: "Link de recuperação inválido ou expirado."
           }, 400);
         }
+
+        const passwordHash = await hashPassword(password);
 
         await env.DB.prepare(
           "UPDATE users SET password_hash = ? WHERE id = ?"
@@ -500,6 +513,102 @@ export default {
           success: true,
           admin: true,
           message: "Acesso administrativo confirmado."
+        });
+      }
+
+      // LISTAR SOLICITAÇÕES PENDENTES - SOMENTE ADMINISTRADOR
+      if (
+        url.pathname === "/api/admin/applications" &&
+        request.method === "GET"
+      ) {
+        const access = await requireAdmin(request, env);
+
+        if (access.error) return access.error;
+
+        const result = await env.DB.prepare(`
+          SELECT id, name, phone, email, status, role
+          FROM users
+          WHERE status = 'pending'
+          ORDER BY id ASC
+          LIMIT 100
+        `).all();
+
+        return json({
+          success: true,
+          applications: result.results,
+          count: result.results.length
+        });
+      }
+
+      // APROVAR OU REJEITAR SOLICITAÇÃO - SOMENTE ADMINISTRADOR
+      const applicationRoute = url.pathname.match(
+        /^\/api\/admin\/applications\/(\d+)$/
+      );
+
+      if (
+        applicationRoute &&
+        request.method === "PATCH"
+      ) {
+        const access = await requireAdmin(request, env);
+
+        if (access.error) return access.error;
+
+        const applicationId = Number(applicationRoute[1]);
+
+        if (!Number.isSafeInteger(applicationId) || applicationId <= 0) {
+          return json({ error: "Solicitação inválida." }, 400);
+        }
+
+        let body;
+
+        try {
+          body = await request.json();
+        } catch {
+          return json({ error: "Dados enviados inválidos." }, 400);
+        }
+
+        const decision = String(body.status || "").trim().toLowerCase();
+
+        if (!["active", "rejected"].includes(decision)) {
+          return json({
+            error: "Escolha uma decisão válida."
+          }, 400);
+        }
+
+        const application = await env.DB.prepare(`
+          SELECT id, name, phone, email, status, role
+          FROM users
+          WHERE id = ?
+        `).bind(applicationId).first();
+
+        if (!application) {
+          return json({ error: "Solicitação não encontrada." }, 404);
+        }
+
+        if (application.status !== "pending" || application.role !== "member") {
+          return json({
+            error: "Esta solicitação já foi analisada ou não pode ser alterada por esta função."
+          }, 409);
+        }
+
+        await env.DB.prepare(`
+          UPDATE users
+          SET status = ?
+          WHERE id = ? AND status = 'pending' AND role = 'member'
+        `).bind(decision, applicationId).run();
+
+        const updated = await env.DB.prepare(`
+          SELECT id, name, phone, email, status, role
+          FROM users
+          WHERE id = ?
+        `).bind(applicationId).first();
+
+        return json({
+          success: true,
+          message: decision === "active"
+            ? "Cadastro aprovado com sucesso."
+            : "Solicitação rejeitada.",
+          application: updated
         });
       }
 
