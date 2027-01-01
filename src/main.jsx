@@ -22,7 +22,6 @@ export default function App() {
   const [membersLoading, setMembersLoading] = useState(false);
   const [membersError, setMembersError] = useState("");
 
-  // ESTADOS DE DETALHES E EDIÇÃO DO MEMBRO
   const [selectedMember, setSelectedMember] = useState(null);
   const [memberMode, setMemberMode] = useState("");
   const [memberLoading, setMemberLoading] = useState(false);
@@ -31,6 +30,13 @@ export default function App() {
   const [editName, setEditName] = useState("");
   const [editPhone, setEditPhone] = useState("");
   const [editEmail, setEditEmail] = useState("");
+
+  // APROVAÇÕES
+  const [applications, setApplications] = useState([]);
+  const [applicationsLoading, setApplicationsLoading] = useState(false);
+  const [applicationsError, setApplicationsError] = useState("");
+  const [applicationAction, setApplicationAction] = useState(null);
+  const [applicationMessage, setApplicationMessage] = useState("");
 
   async function verifyAdmin() {
     try {
@@ -81,7 +87,83 @@ export default function App() {
     }
   }
 
-  // CONSULTAR DETALHES DE UM MEMBRO
+  // CARREGAR SOLICITAÇÕES PENDENTES
+  async function loadApplications() {
+    setApplicationsLoading(true);
+    setApplicationsError("");
+
+    try {
+      const response = await fetch("/api/admin/applications", {
+        credentials: "include",
+        cache: "no-store"
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível carregar as solicitações.");
+      }
+
+      setApplications(data.applications || []);
+    } catch (error) {
+      setApplications([]);
+      setApplicationsError(error.message || "Erro ao carregar solicitações.");
+    } finally {
+      setApplicationsLoading(false);
+    }
+  }
+
+  // APROVAR OU REJEITAR SOLICITAÇÃO
+  async function decideApplication(applicationId, decision) {
+    if (!isAdmin || !applicationId) return;
+
+    if (decision !== "active" && decision !== "rejected") return;
+
+    const confirmation = decision === "active"
+      ? "Deseja aprovar este participante?"
+      : "Deseja rejeitar esta solicitação?";
+
+    if (!window.confirm(confirmation)) return;
+
+    setApplicationAction(applicationId);
+    setApplicationMessage("");
+    setApplicationsError("");
+
+    try {
+      const response = await fetch(
+        `/api/admin/applications/${applicationId}`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          credentials: "include",
+          body: JSON.stringify({ status: decision })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Não foi possível atualizar a solicitação.");
+      }
+
+      // ATUALIZA A LISTA ANTES DE EXIBIR A CONFIRMAÇÃO
+      await loadApplications();
+
+      setApplicationMessage(
+        data.message ||
+        (decision === "active"
+          ? "Participante aprovado com sucesso!"
+          : "Solicitação rejeitada.")
+      );
+    } catch (error) {
+      setApplicationsError(error.message || "Erro ao atualizar solicitação.");
+    } finally {
+      setApplicationAction(null);
+    }
+  }
+
   async function viewMember(memberId) {
     setMemberLoading(true);
     setMemberMessage("");
@@ -89,13 +171,10 @@ export default function App() {
     setMemberMode("details");
 
     try {
-      const response = await fetch(
-        `/api/admin/members/${memberId}`,
-        {
-          credentials: "include",
-          cache: "no-store"
-        }
-      );
+      const response = await fetch(`/api/admin/members/${memberId}`, {
+        credentials: "include",
+        cache: "no-store"
+      });
 
       const data = await response.json();
 
@@ -103,8 +182,7 @@ export default function App() {
         throw new Error(data.error || "Não foi possível consultar o cadastro.");
       }
 
-      const member = data.member || data;
-      setSelectedMember(member);
+      setSelectedMember(data.member || data);
     } catch (error) {
       setMemberMessage(error.message || "Erro ao consultar o membro.");
     } finally {
@@ -112,7 +190,6 @@ export default function App() {
     }
   }
 
-  // ABRIR FORMULÁRIO DE EDIÇÃO
   async function editMember(memberId) {
     setMemberLoading(true);
     setMemberMessage("");
@@ -120,13 +197,10 @@ export default function App() {
     setMemberMode("edit");
 
     try {
-      const response = await fetch(
-        `/api/admin/members/${memberId}`,
-        {
-          credentials: "include",
-          cache: "no-store"
-        }
-      );
+      const response = await fetch(`/api/admin/members/${memberId}`, {
+        credentials: "include",
+        cache: "no-store"
+      });
 
       const data = await response.json();
 
@@ -147,7 +221,6 @@ export default function App() {
     }
   }
 
-  // SALVAR ALTERAÇÕES NO BANCO DE DADOS
   async function saveMember(event) {
     event.preventDefault();
 
@@ -180,9 +253,7 @@ export default function App() {
         `/api/admin/members/${selectedMember.id}`,
         {
           method: "PATCH",
-          headers: {
-            "Content-Type": "application/json"
-          },
+          headers: { "Content-Type": "application/json" },
           credentials: "include",
           body: JSON.stringify({
             name: normalizedName,
@@ -222,6 +293,7 @@ export default function App() {
     setMemberLoading(false);
   }
 
+  // CADASTRO E LOGIN
   async function submit(event) {
     event.preventDefault();
     setMessage("");
@@ -266,20 +338,53 @@ export default function App() {
 
       if (!response.ok) {
         setMessage(data.error || "Não foi possível continuar.");
-      } else {
-        setUser(data.user);
-        setActiveTab("inicio");
+        return;
+      }
 
-        if (mode === "login") {
-          await verifyAdmin();
-        } else {
-          setIsAdmin(false);
-        }
-
+      // NOVO CADASTRO: AGUARDA APROVAÇÃO
+      if (mode === "register" && data.pending) {
+        setUser(null);
+        setIsAdmin(false);
         setPassword("");
         setConfirmPassword("");
-        setMessage("");
+        setName("");
+        setPhone("");
+        setEmail("");
+        setMode("login");
+
+        setMessage(
+          data.message ||
+          "Solicitação enviada! Aguarde a aprovação do administrador."
+        );
+        return;
       }
+
+      // COMPATIBILIDADE COM RESPOSTA DE CADASTRO ANTERIOR
+      if (mode === "register") {
+        setUser(null);
+        setIsAdmin(false);
+        setPassword("");
+        setConfirmPassword("");
+        setName("");
+        setPhone("");
+        setEmail("");
+        setMode("login");
+
+        setMessage(
+          data.message ||
+          "Solicitação enviada! Aguarde a aprovação do administrador."
+        );
+        return;
+      }
+
+      // LOGIN NORMAL
+      setUser(data.user);
+      setActiveTab("inicio");
+      await verifyAdmin();
+
+      setPassword("");
+      setConfirmPassword("");
+      setMessage("");
     } catch {
       setMessage("Erro de conexão. Tente novamente.");
     } finally {
@@ -328,6 +433,9 @@ export default function App() {
       setActiveTab("inicio");
       setMembers([]);
       setMemberSearch("");
+      setApplications([]);
+      setApplicationMessage("");
+      setApplicationsError("");
       closeMemberPanel();
       setMessage("Você saiu da sua conta.");
     } catch {
@@ -584,6 +692,16 @@ export default function App() {
       border: 1px solid #514477;
       border-radius: 13px;
       background: #171b35;
+      color: white;
+      text-align: left;
+    }
+    .admin-card.clickable {
+      cursor: pointer;
+      font: inherit;
+    }
+    .admin-card.clickable:hover {
+      border-color: #a58af5;
+      background: #211b46;
     }
     .admin-card .admin-icon { font-size: 27px; margin-bottom: 12px; }
     .admin-card h3 { margin: 0 0 8px; font-size: 16px; }
@@ -613,7 +731,10 @@ export default function App() {
       color: white;
       cursor: pointer;
     }
-    .members-refresh:disabled, .member-action:disabled { opacity: .6; cursor: not-allowed; }
+    .members-refresh:disabled, .member-action:disabled {
+      opacity: .6;
+      cursor: not-allowed;
+    }
     .member-item {
       padding: 17px;
       margin-top: 12px;
@@ -621,7 +742,11 @@ export default function App() {
       border-radius: 12px;
       background: #171b35;
     }
-    .member-item h3 { margin: 0 0 12px; font-size: 17px; overflow-wrap: anywhere; }
+    .member-item h3 {
+      margin: 0 0 12px;
+      font-size: 17px;
+      overflow-wrap: anywhere;
+    }
     .member-details {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -638,6 +763,7 @@ export default function App() {
       font-size: 12px;
     }
     .member-status.blocked { background: #4a2028; color: #ff9ba5; }
+    .member-status.pending { background: #3a2c12; color: #f5d36a; }
     .members-count { margin: 15px 0; color: #b6bdd8; font-size: 13px; }
     .members-empty {
       padding: 25px;
@@ -672,6 +798,34 @@ export default function App() {
       background: transparent;
       color: white;
       cursor: pointer;
+    }
+    .application-item {
+      padding: 18px;
+      margin-top: 13px;
+      border: 1px solid #65512c;
+      border-radius: 12px;
+      background: #211d31;
+    }
+    .application-item h3 { margin: 0 0 12px; overflow-wrap: anywhere; }
+    .application-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 15px;
+    }
+    .approve-button, .reject-button {
+      padding: 11px 17px;
+      border: 0;
+      border-radius: 8px;
+      color: white;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .approve-button { background: #087a50; }
+    .reject-button { background: #9b2938; }
+    .approve-button:disabled, .reject-button:disabled {
+      opacity: .5;
+      cursor: not-allowed;
     }
     @media (max-width: 1000px) {
       .cards { grid-template-columns: repeat(2, 1fr); }
@@ -708,8 +862,8 @@ export default function App() {
       .members-toolbar { flex-direction: column; align-items: stretch; }
       .members-toolbar .login-input { width: 100%; }
       .member-details { grid-template-columns: 1fr; }
-      .member-actions { flex-direction: column; }
-      .member-actions button { width: 100%; }
+      .member-actions, .application-actions { flex-direction: column; }
+      .member-actions button, .application-actions button { width: 100%; }
     }
   `;
 
@@ -724,6 +878,11 @@ export default function App() {
             setMemberSearch("");
             closeMemberPanel();
             loadMembers("");
+          }
+
+          if (id === "aprovacoes" && isAdmin) {
+            setApplicationMessage("");
+            loadApplications();
           }
         }}
         key={id}
@@ -741,6 +900,90 @@ export default function App() {
           <h2>Acesso não autorizado</h2>
           <p className="muted">Esta área é exclusiva para administradores.</p>
         </div>
+      );
+    }
+
+    // TELA DE APROVAÇÕES
+    if (activeTab === "aprovacoes") {
+      return (
+        <section className="panel">
+          <h2 className="section-title">📋 Aprovar participantes</h2>
+          <p className="muted">
+            Analise os cadastros enviados. Somente solicitações aprovadas
+            poderão acessar a plataforma.
+          </p>
+
+          <button
+            className="members-refresh"
+            onClick={loadApplications}
+            disabled={applicationsLoading || applicationAction !== null}
+          >
+            {applicationsLoading ? "Carregando..." : "Atualizar solicitações"}
+          </button>
+
+          {applicationsError && (
+            <p className="message">{applicationsError}</p>
+          )}
+
+          {applicationMessage && (
+            <p className="message">{applicationMessage}</p>
+          )}
+
+          <div className="members-count">
+            {applicationsLoading
+              ? "Consultando solicitações..."
+              : `${applications.length} solicitação(ões) pendente(s).`}
+          </div>
+
+          {!applicationsLoading &&
+            applications.length === 0 &&
+            !applicationsError && (
+              <div className="members-empty">
+                Não há solicitações pendentes no momento.
+              </div>
+            )}
+
+          {applications.map(application => (
+            <article className="application-item" key={application.id}>
+              <h3>{application.name || "Nome não informado"}</h3>
+
+              <div className="member-details">
+                <p className="muted">Código: {application.id}</p>
+                <p className="muted">
+                  Celular: {application.phone || "Não informado"}
+                </p>
+                <p className="muted">
+                  E-mail: {application.email || "Não informado"}
+                </p>
+                <p className="muted">Tipo: Membro</p>
+              </div>
+
+              <span className="member-status pending">Pendente</span>
+
+              <div className="application-actions">
+                <button
+                  className="approve-button"
+                  disabled={applicationAction !== null}
+                  onClick={() => decideApplication(application.id, "active")}
+                >
+                  {applicationAction === application.id
+                    ? "Aguarde..."
+                    : "✓ Aprovar"}
+                </button>
+
+                <button
+                  className="reject-button"
+                  disabled={applicationAction !== null}
+                  onClick={() => decideApplication(application.id, "rejected")}
+                >
+                  {applicationAction === application.id
+                    ? "Aguarde..."
+                    : "✕ Rejeitar"}
+                </button>
+              </div>
+            </article>
+          ))}
+        </section>
       );
     }
 
@@ -803,8 +1046,12 @@ export default function App() {
 
               <div className="member-details">
                 <p className="muted">Código: {member.id}</p>
-                <p className="muted">Celular: {member.phone || "Não informado"}</p>
-                <p className="muted">E-mail: {member.email || "Não informado"}</p>
+                <p className="muted">
+                  Celular: {member.phone || "Não informado"}
+                </p>
+                <p className="muted">
+                  E-mail: {member.email || "Não informado"}
+                </p>
                 <p className="muted">
                   Tipo: {member.role === "admin" ? "Administrador" : "Membro"}
                 </p>
@@ -813,9 +1060,17 @@ export default function App() {
               <span className={
                 member.status === "active"
                   ? "member-status"
-                  : "member-status blocked"
+                  : member.status === "pending"
+                    ? "member-status pending"
+                    : "member-status blocked"
               }>
-                {member.status === "active" ? "Ativo" : "Bloqueado"}
+                {member.status === "active"
+                  ? "Ativo"
+                  : member.status === "pending"
+                    ? "Pendente"
+                    : member.status === "rejected"
+                      ? "Rejeitado"
+                      : "Bloqueado"}
               </span>
 
               <div className="member-actions">
@@ -838,7 +1093,9 @@ export default function App() {
           {memberMode && (
             <section className="member-editor">
               <h3>
-                {memberMode === "edit" ? "✏️ Editar cadastro" : "👤 Detalhes do membro"}
+                {memberMode === "edit"
+                  ? "✏️ Editar cadastro"
+                  : "👤 Detalhes do membro"}
               </h3>
 
               {memberLoading && (
@@ -853,14 +1110,28 @@ export default function App() {
                 <>
                   <div className="member-details">
                     <p className="muted">Código: {selectedMember.id}</p>
-                    <p className="muted">Nome: {selectedMember.name || "Não informado"}</p>
-                    <p className="muted">Celular: {selectedMember.phone || "Não informado"}</p>
-                    <p className="muted">E-mail: {selectedMember.email || "Não informado"}</p>
                     <p className="muted">
-                      Tipo de conta: {selectedMember.role === "admin" ? "Administrador" : "Membro"}
+                      Nome: {selectedMember.name || "Não informado"}
                     </p>
                     <p className="muted">
-                      Situação: {selectedMember.status === "active" ? "Ativo" : "Bloqueado"}
+                      Celular: {selectedMember.phone || "Não informado"}
+                    </p>
+                    <p className="muted">
+                      E-mail: {selectedMember.email || "Não informado"}
+                    </p>
+                    <p className="muted">
+                      Tipo de conta: {selectedMember.role === "admin"
+                        ? "Administrador"
+                        : "Membro"}
+                    </p>
+                    <p className="muted">
+                      Situação: {selectedMember.status === "active"
+                        ? "Ativo"
+                        : selectedMember.status === "pending"
+                          ? "Pendente"
+                          : selectedMember.status === "rejected"
+                            ? "Rejeitado"
+                            : "Bloqueado"}
                     </p>
                   </div>
                   <button
@@ -949,30 +1220,43 @@ export default function App() {
               <p>Consultar e administrar as contas dos participantes.</p>
               <span className="status">Consulta disponível</span>
             </div>
-            <div className="admin-card">
+
+            <button
+              type="button"
+              className="admin-card clickable"
+              onClick={() => {
+                setActiveTab("aprovacoes");
+                setApplicationMessage("");
+                loadApplications();
+              }}
+            >
               <div className="admin-icon">📋</div>
               <h3>Aprovar participantes</h3>
               <p>Analisar solicitações de entrada na plataforma.</p>
-              <span className="status">Em desenvolvimento</span>
-            </div>
+              <span className="status">Disponível</span>
+            </button>
+
             <div className="admin-card">
               <div className="admin-icon">✉️</div>
               <h3>Controle de convites</h3>
               <p>Autorizar ou revogar permissões de convite.</p>
               <span className="status">Em desenvolvimento</span>
             </div>
+
             <div className="admin-card">
               <div className="admin-icon">🎬</div>
               <h3>Gerenciar tarefas</h3>
               <p>Organizar a biblioteca de vídeos e as tarefas diárias.</p>
               <span className="status">Em desenvolvimento</span>
             </div>
+
             <div className="admin-card">
               <div className="admin-icon">💰</div>
               <h3>Controle financeiro</h3>
               <p>Consultar movimentações e acompanhar os registros financeiros.</p>
               <span className="status">Em desenvolvimento</span>
             </div>
+
             <div className="admin-card">
               <div className="admin-icon">💜</div>
               <h3>Fundo de Apoio</h3>
@@ -985,10 +1269,6 @@ export default function App() {
     }
 
     const adminSections = {
-      aprovacoes: {
-        title: "Aprovar participantes",
-        text: "Aqui serão exibidas as solicitações de entrada para análise do administrador."
-      },
       convites: {
         title: "Controle de convites",
         text: "Aqui será possível autorizar ou revogar o direito de convidar novos participantes."
@@ -1386,6 +1666,7 @@ export default function App() {
                 setMessage("");
                 setName("");
                 setEmail("");
+                setPhone("");
                 setPassword("");
                 setConfirmPassword("");
               }}
