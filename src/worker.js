@@ -139,6 +139,7 @@ async function getSessionUser(request, env) {
   const result = await env.DB.prepare(`
     SELECT
       users.id,
+      users.name,
       users.phone,
       users.email,
       users.status,
@@ -151,6 +152,24 @@ async function getSessionUser(request, env) {
   `).bind(tokenHash, Date.now()).first();
 
   return result || null;
+}
+
+async function requireAdmin(request, env) {
+  const user = await getSessionUser(request, env);
+
+  if (!user) {
+    return {
+      error: json({ error: "Faça login novamente." }, 401)
+    };
+  }
+
+  if (user.role !== "admin") {
+    return {
+      error: json({ error: "Acesso não autorizado." }, 403)
+    };
+  }
+
+  return { user };
 }
 
 export default {
@@ -176,9 +195,19 @@ export default {
       if (url.pathname === "/api/register" && request.method === "POST") {
         const body = await request.json();
 
+        const name = String(body.name || "")
+          .trim()
+          .replace(/\s+/g, " ");
+
         const phone = String(body.phone || "").replace(/\D/g, "");
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
+
+        if (name.length < 3 || name.length > 120) {
+          return json({
+            error: "Informe seu nome completo."
+          }, 400);
+        }
 
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           return json({ error: "Informe um e-mail válido." }, 400);
@@ -189,7 +218,9 @@ export default {
         }
 
         if (password.length < 8 || password.length > 72) {
-          return json({ error: "A senha deve ter entre 8 e 72 caracteres." }, 400);
+          return json({
+            error: "A senha deve ter entre 8 e 72 caracteres."
+          }, 400);
         }
 
         const existingEmail = await env.DB.prepare(
@@ -197,22 +228,27 @@ export default {
         ).bind(email).first();
 
         if (existingEmail) {
-          return json({ error: "Este e-mail já possui cadastro." }, 409);
+          return json({
+            error: "Este e-mail já possui cadastro."
+          }, 409);
         }
 
-        const existing = await env.DB.prepare(
+        const existingPhone = await env.DB.prepare(
           "SELECT id FROM users WHERE phone = ?"
         ).bind(phone).first();
 
-        if (existing) {
-          return json({ error: "Este celular já possui cadastro." }, 409);
+        if (existingPhone) {
+          return json({
+            error: "Este celular já possui cadastro."
+          }, 409);
         }
 
         const passwordHash = await hashPassword(password);
 
-        const result = await env.DB.prepare(
-          "INSERT INTO users (phone, email, password_hash) VALUES (?, ?, ?)"
-        ).bind(phone, email, passwordHash).run();
+        const result = await env.DB.prepare(`
+          INSERT INTO users (name, phone, email, password_hash)
+          VALUES (?, ?, ?, ?)
+        `).bind(name, phone, email, passwordHash).run();
 
         const userId = result.meta.last_row_id;
         const token = await createSession(env, userId);
@@ -221,7 +257,13 @@ export default {
           {
             success: true,
             message: "Cadastro realizado com sucesso.",
-            user: { id: userId, phone }
+            user: {
+              id: userId,
+              name,
+              phone,
+              email,
+              role: "member"
+            }
           },
           201,
           { "Set-Cookie": sessionCookie(token) }
@@ -236,19 +278,25 @@ export default {
         const password = String(body.password || "");
 
         if (!phone || !password) {
-          return json({ error: "Informe celular e senha." }, 400);
+          return json({
+            error: "Informe celular e senha."
+          }, 400);
         }
 
-        const user = await env.DB.prepare(
-          "SELECT id, phone, password_hash, status FROM users WHERE phone = ?"
-        ).bind(phone).first();
+        const user = await env.DB.prepare(`
+          SELECT id, name, phone, email, password_hash, status, role
+          FROM users
+          WHERE phone = ?
+        `).bind(phone).first();
 
         if (
           !user ||
           user.status !== "active" ||
           !(await verifyPassword(password, user.password_hash))
         ) {
-          return json({ error: "Celular ou senha incorretos." }, 401);
+          return json({
+            error: "Celular ou senha incorretos."
+          }, 401);
         }
 
         const token = await createSession(env, user.id);
@@ -257,7 +305,13 @@ export default {
           {
             success: true,
             message: "Login realizado com sucesso.",
-            user: { id: user.id, phone: user.phone }
+            user: {
+              id: user.id,
+              name: user.name,
+              phone: user.phone,
+              email: user.email,
+              role: user.role
+            }
           },
           200,
           { "Set-Cookie": sessionCookie(token) }
@@ -269,7 +323,9 @@ export default {
         const user = await getSessionUser(request, env);
 
         if (!user) {
-          return json({ error: "Sessão não encontrada ou expirada." }, 401);
+          return json({
+            error: "Sessão não encontrada ou expirada."
+          }, 401);
         }
 
         return json({ success: true, user });
@@ -288,7 +344,10 @@ export default {
         }
 
         return json(
-          { success: true, message: "Sessão encerrada." },
+          {
+            success: true,
+            message: "Sessão encerrada."
+          },
           200,
           { "Set-Cookie": clearCookie() }
         );
@@ -353,7 +412,6 @@ export default {
         `).bind(tokenHash, user.id, expiresAt).run();
 
         // O envio do link por e-mail ainda não está integrado.
-        // O token não é enviado ao navegador nem exibido publicamente.
 
         return json({
           success: true,
@@ -419,7 +477,6 @@ export default {
           "UPDATE users SET password_hash = ? WHERE id = ?"
         ).bind(passwordHash, reset.user_id).run();
 
-        // Encerra todas as sessões anteriores da conta.
         await env.DB.prepare(
           "DELETE FROM user_sessions WHERE user_id = ?"
         ).bind(reset.user_id).run();
@@ -435,15 +492,9 @@ export default {
         url.pathname === "/api/admin/check" &&
         request.method === "GET"
       ) {
-        const user = await getSessionUser(request, env);
+        const access = await requireAdmin(request, env);
 
-        if (!user) {
-          return json({ error: "Faça login novamente." }, 401);
-        }
-
-        if (user.role !== "admin") {
-          return json({ error: "Acesso não autorizado." }, 403);
-        }
+        if (access.error) return access.error;
 
         return json({
           success: true,
@@ -452,9 +503,67 @@ export default {
         });
       }
 
+      // LISTAR E PESQUISAR MEMBROS - SOMENTE ADMINISTRADOR
+      if (
+        url.pathname === "/api/admin/members" &&
+        request.method === "GET"
+      ) {
+        const access = await requireAdmin(request, env);
+
+        if (access.error) return access.error;
+
+        const search = String(
+          url.searchParams.get("search") || ""
+        ).trim().slice(0, 100);
+
+        let result;
+
+        if (search) {
+          const term = `%${search}%`;
+
+          result = await env.DB.prepare(`
+            SELECT
+              id,
+              name,
+              phone,
+              email,
+              status,
+              role
+            FROM users
+            WHERE name LIKE ?
+               OR phone LIKE ?
+               OR email LIKE ?
+            ORDER BY id DESC
+            LIMIT 100
+          `).bind(term, term, term).all();
+        } else {
+          result = await env.DB.prepare(`
+            SELECT
+              id,
+              name,
+              phone,
+              email,
+              status,
+              role
+            FROM users
+            ORDER BY id DESC
+            LIMIT 100
+          `).all();
+        }
+
+        return json({
+          success: true,
+          members: result.results,
+          count: result.results.length,
+          limit: 100
+        });
+      }
+
       // ROTAS DE API INEXISTENTES
       if (url.pathname.startsWith("/api/")) {
-        return json({ error: "Rota não encontrada." }, 404);
+        return json({
+          error: "Rota não encontrada."
+        }, 404);
       }
 
       // ABRIR O SITE
