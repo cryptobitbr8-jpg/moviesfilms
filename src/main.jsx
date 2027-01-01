@@ -11,8 +11,31 @@ export default function App() {
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [user, setUser] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("inicio");
+
+  async function verifyAdmin() {
+    try {
+      const response = await fetch("/api/admin/check", {
+        credentials: "include"
+      });
+
+      if (!response.ok) {
+        setIsAdmin(false);
+        return false;
+      }
+
+      const data = await response.json();
+      const authorized = data.success === true && data.admin === true;
+
+      setIsAdmin(authorized);
+      return authorized;
+    } catch {
+      setIsAdmin(false);
+      return false;
+    }
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -42,6 +65,15 @@ export default function App() {
         setMessage(data.error || "Não foi possível continuar.");
       } else {
         setUser(data.user);
+        setActiveTab("inicio");
+
+        if (mode === "login") {
+          await verifyAdmin();
+        } else {
+          setIsAdmin(false);
+        }
+
+        setPassword("");
         setMessage("");
       }
     } catch {
@@ -59,12 +91,17 @@ export default function App() {
 
       if (!response.ok) {
         setUser(null);
+        setIsAdmin(false);
         return;
       }
 
       const data = await response.json();
       setUser(data.user);
+
+      await verifyAdmin();
     } catch {
+      setUser(null);
+      setIsAdmin(false);
       setMessage("Não foi possível verificar sua sessão.");
     }
   }
@@ -82,6 +119,7 @@ export default function App() {
       }
 
       setUser(null);
+      setIsAdmin(false);
       setPassword("");
       setActiveTab("inicio");
       setMessage("Você saiu da sua conta.");
@@ -244,6 +282,20 @@ export default function App() {
 
     .nav-icon { font-size: 19px; }
 
+    .admin-nav {
+      margin-top: 18px;
+      padding-top: 15px;
+      border-top: 1px solid #39345f;
+    }
+
+    .admin-label {
+      padding: 5px 12px;
+      color: #f5d36a;
+      font-size: 11px;
+      font-weight: bold;
+      letter-spacing: 1px;
+    }
+
     .sidebar-note {
       margin-top: 35px;
       padding: 18px 10px;
@@ -291,7 +343,7 @@ export default function App() {
 
     .banner h1 span { color: #f5c400; }
 
-    .banner p { color: #d9d7ef; margin: 0; }
+    .banner p { color: #d9d7ef; margin: 0 0 5px; }
 
     .banner-art { font-size: 65px; }
 
@@ -313,7 +365,7 @@ export default function App() {
 
     .stat-value {
       margin: 12px 0 5px;
-      font-size: 24px;
+      font-size: 21px;
       font-weight: bold;
     }
 
@@ -383,6 +435,59 @@ export default function App() {
       line-height: 1.7;
     }
 
+    .admin-banner {
+      padding: 25px;
+      margin-bottom: 20px;
+      border: 1px solid #8b6b22;
+      border-radius: 14px;
+      background: linear-gradient(110deg, #382b12, #211b35 75%);
+    }
+
+    .admin-banner h1 {
+      margin: 0 0 8px;
+      color: #f5d36a;
+      font-size: 27px;
+    }
+
+    .admin-banner p {
+      margin: 0;
+      color: #d6cda9;
+      line-height: 1.6;
+    }
+
+    .admin-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 15px;
+    }
+
+    .admin-card {
+      min-height: 145px;
+      padding: 20px;
+      border: 1px solid #514477;
+      border-radius: 13px;
+      background: #171b35;
+    }
+
+    .admin-card .admin-icon {
+      font-size: 27px;
+      margin-bottom: 12px;
+    }
+
+    .admin-card h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+    }
+
+    .admin-card p {
+      margin: 0;
+      color: #aab2ce;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .admin-card .status { margin-top: 13px; }
+
     .logout-button {
       margin-top: 20px;
       padding: 11px 15px;
@@ -396,31 +501,44 @@ export default function App() {
     @media (max-width: 1000px) {
       .cards { grid-template-columns: repeat(2, 1fr); }
       .content-grid { grid-template-columns: 1fr; }
+      .admin-grid { grid-template-columns: repeat(2, 1fr); }
     }
 
     @media (max-width: 700px) {
       .app { display: block; }
+
       .sidebar {
         width: 100%;
         padding: 10px;
         border-right: 0;
         border-bottom: 1px solid #292650;
       }
+
       .brand { padding: 8px; }
       .brand-icon { font-size: 27px; }
       .brand-name { font-size: 20px; }
       .brand p, .sidebar-note { display: none; }
+
       .nav-list {
         display: flex;
         overflow-x: auto;
         gap: 5px;
       }
+
       .nav-button {
         width: auto;
         flex-shrink: 0;
         padding: 10px;
         font-size: 12px;
       }
+
+      .admin-nav {
+        margin-top: 8px;
+        padding-top: 8px;
+      }
+
+      .admin-label { display: none; }
+
       .main { padding: 13px; }
       .banner { padding: 20px; }
       .banner-art { font-size: 40px; }
@@ -429,9 +547,10 @@ export default function App() {
     @media (max-width: 420px) {
       .cards { grid-template-columns: 1fr 1fr; }
       .stat-card { padding: 13px; }
-      .stat-value { font-size: 19px; }
+      .stat-value { font-size: 17px; }
       .banner-art { display: none; }
       .task-grid { gap: 6px; }
+      .admin-grid { grid-template-columns: 1fr; }
     }
   `;
 
@@ -448,7 +567,120 @@ export default function App() {
     );
   }
 
-  function dashboardContent() {
+  function adminContent() {
+    if (!isAdmin) {
+      return (
+        <div className="panel">
+          <h2>Acesso não autorizado</h2>
+          <p className="muted">
+            Esta área é exclusiva para administradores.
+          </p>
+        </div>
+      );
+    }
+
+    if (activeTab === "admin") {
+      return (
+        <>
+          <section className="admin-banner">
+            <h1>⚙ Painel do Administrador</h1>
+            <p>
+              Bem-vindo à área de controle do MOVIESFILMS.
+              Aqui você poderá acompanhar e administrar a plataforma.
+            </p>
+          </section>
+
+          <section className="admin-grid">
+            <div className="admin-card">
+              <div className="admin-icon">👥</div>
+              <h3>Gerenciar membros</h3>
+              <p>Consultar e administrar as contas dos participantes.</p>
+              <span className="status">Em desenvolvimento</span>
+            </div>
+
+            <div className="admin-card">
+              <div className="admin-icon">📋</div>
+              <h3>Aprovar participantes</h3>
+              <p>Analisar solicitações de entrada na plataforma.</p>
+              <span className="status">Em desenvolvimento</span>
+            </div>
+
+            <div className="admin-card">
+              <div className="admin-icon">✉️</div>
+              <h3>Controle de convites</h3>
+              <p>Autorizar ou revogar permissões de convite.</p>
+              <span className="status">Em desenvolvimento</span>
+            </div>
+
+            <div className="admin-card">
+              <div className="admin-icon">🎬</div>
+              <h3>Gerenciar tarefas</h3>
+              <p>Organizar a biblioteca de vídeos e as tarefas diárias.</p>
+              <span className="status">Em desenvolvimento</span>
+            </div>
+
+            <div className="admin-card">
+              <div className="admin-icon">💰</div>
+              <h3>Controle financeiro</h3>
+              <p>Consultar movimentações e acompanhar os registros financeiros.</p>
+              <span className="status">Em desenvolvimento</span>
+            </div>
+
+            <div className="admin-card">
+              <div className="admin-icon">💜</div>
+              <h3>Fundo de Apoio</h3>
+              <p>Acompanhar as contribuições voluntárias registradas.</p>
+              <span className="status">Em desenvolvimento</span>
+            </div>
+          </section>
+        </>
+      );
+    }
+
+    const adminSections = {
+      membros: {
+        title: "Gerenciar membros",
+        text: "Aqui será possível consultar os participantes, verificar suas contas e administrar seus acessos."
+      },
+      aprovacoes: {
+        title: "Aprovar participantes",
+        text: "Aqui serão exibidas as solicitações de entrada para análise do administrador."
+      },
+      convites: {
+        title: "Controle de convites",
+        text: "Aqui será possível autorizar ou revogar o direito de convidar novos participantes."
+      },
+      tarefasAdmin: {
+        title: "Gerenciar tarefas",
+        text: "Aqui será possível organizar a biblioteca de vídeos e configurar as tarefas."
+      },
+      financeiroAdmin: {
+        title: "Controle financeiro",
+        text: "Aqui serão organizados os registros financeiros da plataforma. Nenhum pagamento está sendo processado nesta etapa."
+      },
+      fundoAdmin: {
+        title: "Fundo de Apoio MOVIESFILMS",
+        text: "Aqui será possível acompanhar as contribuições voluntárias e o histórico do fundo."
+      }
+    };
+
+    const section = adminSections[activeTab];
+
+    if (!section) return null;
+
+    return (
+      <div className="panel">
+        <h2 className="section-title">{section.title}</h2>
+        <div className="placeholder">
+          {section.text}
+          <br /><br />
+          <span className="status">Funcionalidade em preparação</span>
+        </div>
+      </div>
+    );
+  }
+
+  function memberContent() {
     if (activeTab === "inicio") {
       return (
         <>
@@ -569,6 +801,8 @@ export default function App() {
 
     const section = sections[activeTab];
 
+    if (!section) return null;
+
     return (
       <div className="panel">
         <h2 className="section-title">{section.title}</h2>
@@ -603,6 +837,7 @@ export default function App() {
                 const response = await fetch("/api/forgot-password", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
+                  credentials: "include",
                   body: JSON.stringify({ email: recoveryEmail })
                 });
 
@@ -665,6 +900,19 @@ export default function App() {
               {navButton("perfil", "♙", "Perfil")}
             </nav>
 
+            {isAdmin && (
+              <div className="admin-nav">
+                <div className="admin-label">ADMINISTRAÇÃO</div>
+                {navButton("admin", "⚙", "Painel administrativo")}
+                {navButton("membros", "👥", "Gerenciar membros")}
+                {navButton("aprovacoes", "📋", "Aprovações")}
+                {navButton("convites", "✉️", "Convites")}
+                {navButton("tarefasAdmin", "🎬", "Gerenciar tarefas")}
+                {navButton("financeiroAdmin", "💰", "Financeiro")}
+                {navButton("fundoAdmin", "💜", "Fundo de Apoio")}
+              </div>
+            )}
+
             <div className="sidebar-note">
               🎬
               <br />
@@ -679,10 +927,16 @@ export default function App() {
           <main className="main">
             <header className="topbar">
               <span className="online">● Online</span>
-              <span>Olá, {user.phone}</span>
+              <span>
+                {isAdmin ? "Administrador" : "Membro"}: {user.phone}
+              </span>
             </header>
 
-            {dashboardContent()}
+            {isAdmin ? (
+              activeTab === "inicio" ? memberContent() : adminContent()
+            ) : (
+              memberContent()
+            )}
           </main>
         </div>
       ) : (
