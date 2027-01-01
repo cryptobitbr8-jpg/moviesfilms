@@ -17,6 +17,12 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("inicio");
 
+  // ESTADOS DA LISTAGEM DE MEMBROS
+  const [members, setMembers] = useState([]);
+  const [memberSearch, setMemberSearch] = useState("");
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [membersError, setMembersError] = useState("");
+
   async function verifyAdmin() {
     try {
       const response = await fetch("/api/admin/check", {
@@ -36,6 +42,39 @@ export default function App() {
     } catch {
       setIsAdmin(false);
       return false;
+    }
+  }
+
+  // CONSULTAR MEMBROS NO BANCO DE DADOS
+  async function loadMembers(search = "") {
+    setMembersLoading(true);
+    setMembersError("");
+
+    try {
+      const response = await fetch(
+        `/api/admin/members?search=${encodeURIComponent(search)}`,
+        {
+          credentials: "include",
+          cache: "no-store"
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.error || "Não foi possível carregar os membros."
+        );
+      }
+
+      setMembers(data.members || []);
+    } catch (error) {
+      setMembers([]);
+      setMembersError(
+        error.message || "Erro ao consultar os membros."
+      );
+    } finally {
+      setMembersLoading(false);
     }
   }
 
@@ -146,6 +185,8 @@ export default function App() {
       setPassword("");
       setConfirmPassword("");
       setActiveTab("inicio");
+      setMembers([]);
+      setMemberSearch("");
       setMessage("Você saiu da sua conta.");
     } catch {
       setMessage("Erro ao sair da conta. Tente novamente.");
@@ -534,6 +575,87 @@ export default function App() {
       cursor: pointer;
     }
 
+    /* TELA DE GERENCIAMENTO DE MEMBROS */
+
+    .members-toolbar {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin: 18px 0;
+    }
+
+    .members-toolbar .login-input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .members-refresh {
+      padding: 14px 18px;
+      border: 1px solid #6852a6;
+      border-radius: 9px;
+      background: #30205f;
+      color: white;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .members-refresh:disabled { opacity: .6; }
+
+    .member-item {
+      padding: 17px;
+      margin-top: 12px;
+      border: 1px solid #514477;
+      border-radius: 12px;
+      background: #171b35;
+    }
+
+    .member-item h3 {
+      margin: 0 0 12px;
+      font-size: 17px;
+      overflow-wrap: anywhere;
+    }
+
+    .member-details {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 15px;
+    }
+
+    .member-details p {
+      margin: 4px 0;
+      overflow-wrap: anywhere;
+    }
+
+    .member-status {
+      display: inline-block;
+      margin-top: 10px;
+      padding: 6px 10px;
+      border-radius: 20px;
+      background: #123e31;
+      color: #63e6a8;
+      font-size: 12px;
+    }
+
+    .member-status.blocked {
+      background: #4a2028;
+      color: #ff9ba5;
+    }
+
+    .members-count {
+      margin: 15px 0;
+      color: #b6bdd8;
+      font-size: 13px;
+    }
+
+    .members-empty {
+      padding: 25px;
+      margin-top: 15px;
+      border: 1px dashed #55517c;
+      border-radius: 12px;
+      color: #aab2ce;
+      text-align: center;
+    }
+
     @media (max-width: 1000px) {
       .cards { grid-template-columns: repeat(2, 1fr); }
       .content-grid { grid-template-columns: 1fr; }
@@ -587,6 +709,9 @@ export default function App() {
       .banner-art { display: none; }
       .task-grid { gap: 6px; }
       .admin-grid { grid-template-columns: 1fr; }
+      .members-toolbar { flex-direction: column; align-items: stretch; }
+      .members-toolbar .login-input { width: 100%; }
+      .member-details { grid-template-columns: 1fr; }
     }
   `;
 
@@ -594,7 +719,14 @@ export default function App() {
     return (
       <button
         className={`nav-button ${activeTab === id ? "active" : ""}`}
-        onClick={() => setActiveTab(id)}
+        onClick={() => {
+          setActiveTab(id);
+
+          if (id === "membros" && isAdmin) {
+            setMemberSearch("");
+            loadMembers("");
+          }
+        }}
         key={id}
       >
         <span className="nav-icon">{icon}</span>
@@ -615,6 +747,117 @@ export default function App() {
       );
     }
 
+    // TELA FUNCIONAL DE GERENCIAMENTO DE MEMBROS
+    if (activeTab === "membros") {
+      return (
+        <section className="panel">
+          <h2 className="section-title">👥 Gerenciar membros</h2>
+
+          <p className="muted">
+            Consulte os participantes cadastrados no MOVIESFILMS.
+            Pesquise por nome, celular ou e-mail.
+          </p>
+
+          <div className="members-toolbar">
+            <input
+              className="login-input"
+              type="search"
+              placeholder="Pesquisar nome, celular ou e-mail..."
+              value={memberSearch}
+              onChange={event => {
+                const value = event.target.value;
+                setMemberSearch(value);
+              }}
+              onKeyDown={event => {
+                if (event.key === "Enter") {
+                  loadMembers(memberSearch);
+                }
+              }}
+            />
+
+            <button
+              className="members-refresh"
+              onClick={() => loadMembers(memberSearch)}
+              disabled={membersLoading}
+            >
+              {membersLoading ? "Carregando..." : "Pesquisar"}
+            </button>
+          </div>
+
+          <button
+            className="members-refresh"
+            onClick={() => {
+              setMemberSearch("");
+              loadMembers("");
+            }}
+            disabled={membersLoading}
+          >
+            Limpar pesquisa e atualizar
+          </button>
+
+          {membersError && (
+            <p className="message">{membersError}</p>
+          )}
+
+          <div className="members-count">
+            {membersLoading
+              ? "Consultando banco de dados..."
+              : `${members.length} membro(s) encontrado(s).`}
+          </div>
+
+          {!membersLoading && members.length === 0 && !membersError && (
+            <div className="members-empty">
+              Nenhum membro encontrado.
+            </div>
+          )}
+
+          {members.map(member => (
+            <article className="member-item" key={member.id}>
+              <h3>
+                {member.name || "Nome ainda não informado"}
+              </h3>
+
+              <div className="member-details">
+                <p className="muted">
+                  Código: {member.id}
+                </p>
+
+                <p className="muted">
+                  Celular: {member.phone || "Não informado"}
+                </p>
+
+                <p className="muted">
+                  E-mail: {member.email || "Não informado"}
+                </p>
+
+                <p className="muted">
+                  Tipo: {member.role === "admin"
+                    ? "Administrador"
+                    : "Membro"}
+                </p>
+              </div>
+
+              <span
+                className={
+                  member.status === "active"
+                    ? "member-status"
+                    : "member-status blocked"
+                }
+              >
+                {member.status === "active" ? "Ativo" : "Bloqueado"}
+              </span>
+            </article>
+          ))}
+
+          <p className="muted" style={{ marginTop: 18 }}>
+            A listagem consulta até 100 contas por vez.
+            A edição de dados e o bloqueio de contas serão
+            implementados em uma próxima etapa.
+          </p>
+        </section>
+      );
+    }
+
     if (activeTab === "admin") {
       return (
         <>
@@ -631,13 +874,13 @@ export default function App() {
               <div className="admin-icon">👥</div>
               <h3>Gerenciar membros</h3>
               <p>Consultar e administrar as contas dos participantes.</p>
-              <span className="status">Em desenvolvimento</span>
+              <span className="status">Consulta disponível</span>
             </div>
 
             <div className="admin-card">
               <div className="admin-icon">📋</div>
               <h3>Aprovar participantes</h3>
-              <p>Analisar solicitações de entrada na plataforma.</p>
+              <p>Analyser solicitações de entrada na plataforma.</p>
               <span className="status">Em desenvolvimento</span>
             </div>
 
@@ -674,10 +917,6 @@ export default function App() {
     }
 
     const adminSections = {
-      membros: {
-        title: "Gerenciar membros",
-        text: "Aqui será possível consultar os participantes, verificar suas contas e administrar seus acessos."
-      },
       aprovacoes: {
         title: "Aprovar participantes",
         text: "Aqui serão exibidas as solicitações de entrada para análise do administrador."
