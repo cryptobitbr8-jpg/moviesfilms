@@ -2,6 +2,11 @@
 const SESSION_DURATION = 7 * 24 * 60 * 60 * 1000;
 const PBKDF2_ITERATIONS = 100000;
 
+const VIDEO_REWARD_CENTS = 128;
+const VIDEO_MIN_WATCH_MS = 8000;
+const VIDEO_SESSION_DURATION = 30 * 60 * 1000;
+const DAILY_VIDEO_LIMIT = 10;
+
 function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -112,13 +117,16 @@ function clearCookie() {
   return "mf_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0";
 }
 
-async function createSession(env, userId) {
-  const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+function randomHex(length = 32) {
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
 
-  const token = Array.from(tokenBytes)
+  return Array.from(bytes)
     .map(byte => byte.toString(16).padStart(2, "0"))
     .join("");
+}
 
+async function createSession(env, userId) {
+  const token = randomHex(32);
   const tokenHash = await sha256(token);
   const expiresAt = Date.now() + SESSION_DURATION;
 
@@ -172,6 +180,286 @@ async function requireAdmin(request, env) {
   return { user };
 }
 
+function getBrazilDate() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+
+  const values = {};
+
+  for (const part of parts) {
+    if (part.type !== "literal") {
+      values[part.type] = part.value;
+    }
+  }
+
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function validVideoUrl(value) {
+  try {
+    const parsed = new URL(value);
+
+    return (
+      parsed.protocol === "https:" &&
+      Boolean(parsed.hostname) &&
+      value.length <= 2000
+    );
+  } catch {
+    return false;
+  }
+}
+
+function shuffleArray(items) {
+  const result = [...items];
+
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
+
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+
+  return result;
+}
+
+// SELEÇÃO DIÁRIA COMPARTILHADA POR TODOS OS MEMBROS
+async function getDailyVideos(env) {
+  const selectionDate = getBrazilDate();
+
+  const readSelection = async () => {
+    return env.DB.prepare(`
+      SELECT
+        s.task_id,
+        s.position,
+        t.title,
+        t.description,
+        t.video_url,
+        t.status
+      FROM video_daily_selections s
+      JOIN tasks t ON t.id = s.task_id
+      WHERE s.selection_date = ?
+        AND t.status = 'active'
+        AND t.video_url IS NOT NULL
+        AND TRIM(t.video_url) != ''
+      ORDER BY s.position ASC
+    `).bind(selectionDate).all();
+  };
+
+  let selection = await readSelection();
+
+  if (selection.results.length > 0) {
+    return {
+      date: selectionDate,
+      videos: selection.results
+    };
+  }
+
+  const available = await env.DB.prepare(`
+    SELECT id, title, description, video_url
+    FROM tasks
+    WHERE status = 'active'
+      AND video_url IS NOT NULL
+      AND TRIM(video_url) != ''
+    ORDER BY id ASC
+  `).all();
+
+  const chosen = shuffleArray(available.results).slice(
+    0,
+    DAILY_VIDEO_LIMIT
+  );
+
+  if (chosen.length > 0) {
+    const statements = chosen.map((video, index) =>
+      env.DB.prepare(`
+        INSERT OR IGNORE INTO video_daily_selections
+          (selection_date, task_id, position)
+        VALUES (?, ?, ?)
+      `).bind(selectionDate, video.id, index + 1)
+    );
+
+    try {
+      await env.DB.batch(statements);
+    } catch (error) {
+      console.error("[VIDEOS] Erro ao gerar seleção diária:", error);
+    }
+  }
+
+  selection = await readSelection();
+
+  return {
+    date: selectionDate,
+    videos: selection.results
+  };
+}
+
+// VALIDAR SE UM VÍDEO ESTÁ NA SELEÇÃO DO DIA
+async function isTodayVideo(env, taskId) {
+  const selectionDate = getBrazilDate();
+
+  const result = await env.DB.prepare(`
+    SELECT s.task_id
+    FROM video_daily_selections s
+    JOIN tasks t ON t.id = s.task_id
+    WHERE s.selection_date = ?
+      AND s.task_id = ?
+      AND t.status = 'active'
+  `).bind(selectionDate, taskId).first();
+
+  return Boolean(result);
+}
+
+// CADASTRAR VÍDEO - ADMINISTRADOR
+async function createAdminVideo(request, env) {
+  const access = await requireAdmin(request, env);
+
+  if (access.error) return access.error;
+
+  let body;
+
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Dados enviados inválidos." }, 400);
+  }
+
+  const title = String(body.title || "").trim().slice(0, 150);
+  const description = String(body.description || "").trim().slice(0, 2000);
+  const videoUrl = String(body.video_url || "").trim();
+  const status = String(body.status || "active").trim().toLowerCase();
+
+  if (title.length < 2) {
+    return json({ error: "Informe o título do vídeo." }, 400);
+  }
+
+  if (!validVideoUrl(videoUrl)) {
+    return json({
+      error: "Informe um endereço de vídeo HTTPS válido."
+    }, 400);
+  }
+
+  if (!["active", "inactive"].includes(status)) {
+    return json({ error: "Status inválido." }, 400);
+  }
+
+  const result = await env.DB.prepare(`
+    INSERT INTO tasks (
+      title,
+      description,
+      reward_cents,
+      status,
+      video_url
+    )
+    VALUES (?, ?, ?, ?, ?)
+  `).bind(
+    title,
+    description,
+    VIDEO_REWARD_CENTS,
+    status,
+    videoUrl
+  ).run();
+
+  return json({
+    success: true,
+    message: "Vídeo cadastrado com sucesso.",
+    video: {
+      id: result.meta.last_row_id,
+      title,
+      description,
+      video_url: videoUrl,
+      reward_cents: VIDEO_REWARD_CENTS,
+      status
+    }
+  }, 201);
+}
+
+// EDITAR VÍDEO - ADMINISTRADOR
+async function updateAdminVideo(request, env, videoId) {
+  const access = await requireAdmin(request, env);
+
+  if (access.error) return access.error;
+
+  const existing = await env.DB.prepare(`
+    SELECT id, title, description, video_url, status
+    FROM tasks
+    WHERE id = ?
+  `).bind(videoId).first();
+
+  if (!existing) {
+    return json({ error: "Vídeo não encontrado." }, 404);
+  }
+
+  let body;
+
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Dados enviados inválidos." }, 400);
+  }
+
+  const title = body.title === undefined
+    ? existing.title
+    : String(body.title).trim().slice(0, 150);
+
+  const description = body.description === undefined
+    ? existing.description
+    : String(body.description).trim().slice(0, 2000);
+
+  const videoUrl = body.video_url === undefined
+    ? existing.video_url
+    : String(body.video_url).trim();
+
+  const status = body.status === undefined
+    ? existing.status
+    : String(body.status).trim().toLowerCase();
+
+  if (title.length < 2) {
+    return json({ error: "Informe um título válido." }, 400);
+  }
+
+  if (!validVideoUrl(videoUrl)) {
+    return json({
+      error: "Informe um endereço de vídeo HTTPS válido."
+    }, 400);
+  }
+
+  if (!["active", "inactive"].includes(status)) {
+    return json({ error: "Status inválido." }, 400);
+  }
+
+  await env.DB.prepare(`
+    UPDATE tasks
+    SET title = ?,
+        description = ?,
+        video_url = ?,
+        reward_cents = ?,
+        status = ?
+    WHERE id = ?
+  `).bind(
+    title,
+    description,
+    videoUrl,
+    VIDEO_REWARD_CENTS,
+    status,
+    videoId
+  ).run();
+
+  return json({
+    success: true,
+    message: "Vídeo atualizado com sucesso.",
+    video: {
+      id: videoId,
+      title,
+      description,
+      video_url: videoUrl,
+      reward_cents: VIDEO_REWARD_CENTS,
+      status
+    }
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -191,7 +479,7 @@ export default {
         });
       }
 
-      // CADASTRO: NOVAS CONTAS FICAM PENDENTES
+      // CADASTRO
       if (url.pathname === "/api/register" && request.method === "POST") {
         const body = await request.json();
 
@@ -277,9 +565,7 @@ export default {
         const password = String(body.password || "");
 
         if (!phone || !password) {
-          return json({
-            error: "Informe celular e senha."
-          }, 400);
+          return json({ error: "Informe celular e senha." }, 400);
         }
 
         const user = await env.DB.prepare(`
@@ -368,7 +654,7 @@ export default {
         );
       }
 
-      // SOLICITAR RECUPERAÇÃO DE SENHA E ENVIAR E-MAIL
+      // RECUPERAÇÃO DE SENHA
       if (
         url.pathname === "/api/forgot-password" &&
         request.method === "POST"
@@ -383,7 +669,6 @@ export default {
 
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           console.log("[RECOVERY] Formato de e-mail inválido.");
-
           return json({ success: true, message: genericMessage });
         }
 
@@ -393,11 +678,8 @@ export default {
 
         if (!user) {
           console.log("[RECOVERY] Nenhuma conta ativa localizada.");
-
           return json({ success: true, message: genericMessage });
         }
-
-        console.log("[RECOVERY] Conta ativa localizada.");
 
         const recentRequests = await env.DB.prepare(`
           SELECT COUNT(*) AS total
@@ -408,16 +690,10 @@ export default {
 
         if (Number(recentRequests?.total || 0) >= 3) {
           console.log("[RECOVERY] Limite de solicitações atingido.");
-
           return json({ success: true, message: genericMessage });
         }
 
-        const randomBytes = crypto.getRandomValues(new Uint8Array(32));
-
-        const resetToken = Array.from(randomBytes)
-          .map(byte => byte.toString(16).padStart(2, "0"))
-          .join("");
-
+        const resetToken = randomHex(32);
         const tokenHash = await sha256(resetToken);
 
         const expiresAt = new Date(
@@ -434,9 +710,6 @@ export default {
           VALUES (?, ?, ?)
         `).bind(tokenHash, user.id, expiresAt).run();
 
-        console.log("[RECOVERY] Token temporário criado.");
-
-        // CONFIRMAR CONFIGURAÇÃO DO SERVIÇO DE E-MAIL
         const emailUrlConfigured = Boolean(env.MOVIESFILMS_EMAIL_URL);
         const secretConfigured = Boolean(env.MOVIESFILMS_API_SECRET);
 
@@ -450,20 +723,13 @@ export default {
             secretConfigured
           });
 
-          return json({
-            success: true,
-            message: genericMessage
-          });
+          return json({ success: true, message: genericMessage });
         }
 
-        // GERAR LINK DE RECUPERAÇÃO
         const resetUrl =
           `${url.origin}/?reset=${encodeURIComponent(resetToken)}`;
 
-        // ENVIAR SOLICITAÇÃO AO GOOGLE APPS SCRIPT
         try {
-          console.log("[RECOVERY] Chamando o Google Apps Script.");
-
           const emailResponse = await fetch(env.MOVIESFILMS_EMAIL_URL, {
             method: "POST",
             headers: {
@@ -477,10 +743,6 @@ export default {
             }),
             redirect: "follow"
           });
-
-          const responseStatus = emailResponse.status;
-          const contentType =
-            emailResponse.headers.get("content-type") || "não informado";
 
           const responseText = await emailResponse.text();
 
@@ -503,19 +765,11 @@ export default {
             ).bind(tokenHash).run();
 
             console.error("[RECOVERY] Apps Script não confirmou o envio.", {
-              status: responseStatus,
-              contentType,
-              responseIsJson: emailData !== null,
-              success: emailData?.success === true,
-              error: typeof emailData?.error === "string"
-                ? emailData.error.slice(0, 200)
-                : null
+              status: emailResponse.status,
+              success: emailData?.success === true
             });
           } else {
-            console.log("[RECOVERY] Apps Script confirmou o envio.", {
-              status: responseStatus,
-              contentType
-            });
+            console.log("[RECOVERY] Apps Script confirmou o envio.");
           }
         } catch (emailError) {
           await env.DB.prepare(
@@ -528,13 +782,10 @@ export default {
           });
         }
 
-        return json({
-          success: true,
-          message: genericMessage
-        });
+        return json({ success: true, message: genericMessage });
       }
 
-      // REDEFINIR SENHA COM TOKEN
+      // REDEFINIR SENHA
       if (
         url.pathname === "/api/reset-password" &&
         request.method === "POST"
@@ -618,7 +869,7 @@ export default {
         });
       }
 
-      // LISTAR SOLICITAÇÕES PENDENTES - SOMENTE ADMINISTRADOR
+      // LISTAR SOLICITAÇÕES PENDENTES
       if (
         url.pathname === "/api/admin/applications" &&
         request.method === "GET"
@@ -642,15 +893,12 @@ export default {
         });
       }
 
-      // APROVAR OU REJEITAR SOLICITAÇÃO - SOMENTE ADMINISTRADOR
+      // APROVAR OU REJEITAR CADASTRO
       const applicationRoute = url.pathname.match(
         /^\/api\/admin\/applications\/(\d+)$/
       );
 
-      if (
-        applicationRoute &&
-        request.method === "PATCH"
-      ) {
+      if (applicationRoute && request.method === "PATCH") {
         const access = await requireAdmin(request, env);
 
         if (access.error) return access.error;
@@ -714,7 +962,371 @@ export default {
         });
       }
 
-      // VER DETALHES OU EDITAR MEMBRO - SOMENTE ADMINISTRADOR
+      // LISTAR VÍDEOS - ADMINISTRADOR
+      if (
+        url.pathname === "/api/admin/videos" &&
+        request.method === "GET"
+      ) {
+        const access = await requireAdmin(request, env);
+
+        if (access.error) return access.error;
+
+        const result = await env.DB.prepare(`
+          SELECT
+            id,
+            title,
+            description,
+            video_url,
+            reward_cents,
+            status,
+            created_at
+          FROM tasks
+          ORDER BY id DESC
+          LIMIT 500
+        `).all();
+
+        return json({
+          success: true,
+          videos: result.results,
+          count: result.results.length
+        });
+      }
+
+      // CADASTRAR VÍDEO - ADMINISTRADOR
+      if (
+        url.pathname === "/api/admin/videos" &&
+        request.method === "POST"
+      ) {
+        return createAdminVideo(request, env);
+      }
+
+      // EDITAR VÍDEO - ADMINISTRADOR
+      const adminVideoRoute = url.pathname.match(
+        /^\/api\/admin\/videos\/(\d+)$/
+      );
+
+      if (adminVideoRoute && request.method === "PATCH") {
+        const videoId = Number(adminVideoRoute[1]);
+
+        if (!Number.isSafeInteger(videoId) || videoId <= 0) {
+          return json({ error: "Código de vídeo inválido." }, 400);
+        }
+
+        return updateAdminVideo(request, env, videoId);
+      }
+
+      // LISTAR VÍDEOS DO DIA - MEMBRO
+      if (
+        url.pathname === "/api/videos" &&
+        request.method === "GET"
+      ) {
+        const user = await getSessionUser(request, env);
+
+        if (!user) {
+          return json({ error: "Faça login novamente." }, 401);
+        }
+
+        if (user.role !== "member") {
+          return json({ error: "Acesso exclusivo para membros." }, 403);
+        }
+
+        const selection = await getDailyVideos(env);
+
+        const videos = [];
+
+        for (const video of selection.videos) {
+          const completion = await env.DB.prepare(`
+            SELECT id, completed_at
+            FROM task_completions
+            WHERE user_id = ?
+              AND task_id = ?
+              AND status = 'completed'
+            LIMIT 1
+          `).bind(user.id, video.task_id).first();
+
+          videos.push({
+            id: video.task_id,
+            position: video.position,
+            title: video.title,
+            description: video.description,
+            video_url: video.video_url,
+            reward_cents: VIDEO_REWARD_CENTS,
+            completed: Boolean(completion),
+            completed_at: completion?.completed_at || null
+          });
+        }
+
+        const balance = await env.DB.prepare(`
+          SELECT COALESCE(SUM(amount_cents), 0) AS balance_cents
+          FROM wallet_transactions
+          WHERE user_id = ?
+        `).bind(user.id).first();
+
+        return json({
+          success: true,
+          selection_date: selection.date,
+          videos,
+          count: videos.length,
+          balance_cents: Number(balance?.balance_cents || 0)
+        });
+      }
+
+      // INICIAR VISUALIZAÇÃO
+      const videoStartRoute = url.pathname.match(
+        /^\/api\/videos\/(\d+)\/start$/
+      );
+
+      if (videoStartRoute && request.method === "POST") {
+        const user = await getSessionUser(request, env);
+
+        if (!user) {
+          return json({ error: "Faça login novamente." }, 401);
+        }
+
+        if (user.role !== "member") {
+          return json({ error: "Acesso exclusivo para membros." }, 403);
+        }
+
+        const taskId = Number(videoStartRoute[1]);
+
+        if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+          return json({ error: "Vídeo inválido." }, 400);
+        }
+
+        if (!(await isTodayVideo(env, taskId))) {
+          return json({
+            error: "Este vídeo não pertence à seleção de hoje."
+          }, 403);
+        }
+
+        const completed = await env.DB.prepare(`
+          SELECT id
+          FROM task_completions
+          WHERE user_id = ?
+            AND task_id = ?
+            AND status = 'completed'
+          LIMIT 1
+        `).bind(user.id, taskId).first();
+
+        if (completed) {
+          return json({
+            error: "Você já recebeu a recompensa deste vídeo.",
+            completed: true
+          }, 409);
+        }
+
+        const video = await env.DB.prepare(`
+          SELECT id
+          FROM tasks
+          WHERE id = ?
+            AND status = 'active'
+            AND video_url IS NOT NULL
+        `).bind(taskId).first();
+
+        if (!video) {
+          return json({ error: "Vídeo indisponível." }, 404);
+        }
+
+        const watchToken = randomHex(32);
+        const tokenHash = await sha256(watchToken);
+        const startedAt = Date.now();
+        const expiresAt = startedAt + VIDEO_SESSION_DURATION;
+
+        await env.DB.prepare(`
+          INSERT INTO video_watch_sessions (
+            user_id,
+            task_id,
+            token_hash,
+            started_at,
+            expires_at
+          )
+          VALUES (?, ?, ?, ?, ?)
+        `).bind(
+          user.id,
+          taskId,
+          tokenHash,
+          startedAt,
+          expiresAt
+        ).run();
+
+        return json({
+          success: true,
+          message: "Visualização iniciada.",
+          watch_token: watchToken,
+          started_at: startedAt,
+          minimum_watch_ms: VIDEO_MIN_WATCH_MS,
+          expires_at: expiresAt
+        }, 201);
+      }
+
+      // CONCLUIR VÍDEO E CREDITAR RECOMPENSA
+      const videoCompleteRoute = url.pathname.match(
+        /^\/api\/videos\/(\d+)\/complete$/
+      );
+
+      if (videoCompleteRoute && request.method === "POST") {
+        const user = await getSessionUser(request, env);
+
+        if (!user) {
+          return json({ error: "Faça login novamente." }, 401);
+        }
+
+        if (user.role !== "member") {
+          return json({ error: "Acesso exclusivo para membros." }, 403);
+        }
+
+        const taskId = Number(videoCompleteRoute[1]);
+
+        if (!Number.isSafeInteger(taskId) || taskId <= 0) {
+          return json({ error: "Vídeo inválido." }, 400);
+        }
+
+        let body;
+
+        try {
+          body = await request.json();
+        } catch {
+          return json({ error: "Dados enviados inválidos." }, 400);
+        }
+
+        const watchToken = String(body.watch_token || "");
+
+        if (!/^[a-f0-9]{64}$/.test(watchToken)) {
+          return json({ error: "Sessão de visualização inválida." }, 400);
+        }
+
+        const tokenHash = await sha256(watchToken);
+        const now = Date.now();
+
+        const watchSession = await env.DB.prepare(`
+          SELECT
+            id,
+            started_at,
+            expires_at,
+            completed_at
+          FROM video_watch_sessions
+          WHERE token_hash = ?
+            AND user_id = ?
+            AND task_id = ?
+          LIMIT 1
+        `).bind(tokenHash, user.id, taskId).first();
+
+        if (!watchSession) {
+          return json({
+            error: "Sessão de visualização não encontrada."
+          }, 404);
+        }
+
+        if (watchSession.completed_at) {
+          return json({
+            error: "Esta sessão já foi utilizada."
+          }, 409);
+        }
+
+        if (Number(watchSession.expires_at) <= now) {
+          return json({
+            error: "A sessão expirou. Inicie o vídeo novamente."
+          }, 410);
+        }
+
+        const elapsed = now - Number(watchSession.started_at);
+
+        if (elapsed < VIDEO_MIN_WATCH_MS) {
+          return json({
+            error: "Aguarde pelo menos 8 segundos antes de concluir.",
+            remaining_ms: VIDEO_MIN_WATCH_MS - elapsed
+          }, 400);
+        }
+
+        // AS TRÊS OPERAÇÕES SÃO EXECUTADAS EM LOTE:
+        // 1. CONSUMIR A SESSÃO.
+        // 2. REGISTRAR A CONCLUSÃO ÚNICA.
+        // 3. CREDITAR SOMENTE SE A CONCLUSÃO FOI INSERIDA.
+        const batchResult = await env.DB.batch([
+          env.DB.prepare(`
+            UPDATE video_watch_sessions
+            SET completed_at = CURRENT_TIMESTAMP
+            WHERE token_hash = ?
+              AND user_id = ?
+              AND task_id = ?
+              AND completed_at IS NULL
+              AND started_at <= ?
+              AND expires_at > ?
+          `).bind(
+            tokenHash,
+            user.id,
+            taskId,
+            now - VIDEO_MIN_WATCH_MS,
+            now
+          ),
+
+          env.DB.prepare(`
+            INSERT OR IGNORE INTO task_completions (
+              user_id,
+              task_id,
+              status
+            )
+            SELECT ?, ?, 'completed'
+            WHERE changes() = 1
+          `).bind(user.id, taskId),
+
+          env.DB.prepare(`
+            INSERT INTO wallet_transactions (
+              user_id,
+              amount_cents,
+              transaction_type,
+              description
+            )
+            SELECT ?, ?, 'video_reward', ?
+            WHERE changes() = 1
+          `).bind(
+            user.id,
+            VIDEO_REWARD_CENTS,
+            `Recompensa pela conclusão do vídeo ${taskId}`
+          )
+        ]);
+
+        const sessionChanged = Number(
+          batchResult[0]?.meta?.changes || 0
+        );
+
+        const completionChanged = Number(
+          batchResult[1]?.meta?.changes || 0
+        );
+
+        const creditChanged = Number(
+          batchResult[2]?.meta?.changes || 0
+        );
+
+        if (sessionChanged !== 1) {
+          return json({
+            error: "Esta sessão já foi utilizada ou expirou."
+          }, 409);
+        }
+
+        if (completionChanged !== 1 || creditChanged !== 1) {
+          return json({
+            error: "Não foi possível registrar uma nova recompensa. Verifique se o vídeo já foi concluído."
+          }, 409);
+        }
+
+        const balance = await env.DB.prepare(`
+          SELECT COALESCE(SUM(amount_cents), 0) AS balance_cents
+          FROM wallet_transactions
+          WHERE user_id = ?
+        `).bind(user.id).first();
+
+        return json({
+          success: true,
+          completed: true,
+          credited: true,
+          reward_cents: VIDEO_REWARD_CENTS,
+          balance_cents: Number(balance?.balance_cents || 0),
+          message: "Vídeo concluído. Recompensa registrada."
+        });
+      }
+
+      // CONSULTAR DADOS OU EDITAR MEMBRO - ADMINISTRADOR
       const memberRoute = url.pathname.match(
         /^\/api\/admin\/members\/(\d+)$/
       );
@@ -733,7 +1345,6 @@ export default {
           return json({ error: "Código de membro inválido." }, 400);
         }
 
-        // CONSULTAR DADOS DO MEMBRO
         if (request.method === "GET") {
           const member = await env.DB.prepare(`
             SELECT id, name, phone, email, status, role
@@ -745,13 +1356,9 @@ export default {
             return json({ error: "Membro não encontrado." }, 404);
           }
 
-          return json({
-            success: true,
-            member
-          });
+          return json({ success: true, member });
         }
 
-        // ATUALIZAR DADOS DO MEMBRO
         let body;
 
         try {
@@ -832,7 +1439,7 @@ export default {
         });
       }
 
-      // LISTAR E PESQUISAR MEMBROS - SOMENTE ADMINISTRADOR
+      // LISTAR E PESQUISAR MEMBROS
       if (
         url.pathname === "/api/admin/members" &&
         request.method === "GET"
