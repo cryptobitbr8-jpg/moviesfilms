@@ -9,8 +9,8 @@ export default function App() {
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [recoveryEmail, setRecoveryEmail] = useState("");
-   const [resetToken, setResetToken] = useState(
-  () => new URLSearchParams(window.location.search).get("reset") || ""
+  const [resetToken, setResetToken] = useState(
+    () => new URLSearchParams(window.location.search).get("reset") || ""
   );
   const [resetPassword, setResetPassword] = useState("");
   const [resetConfirmPassword, setResetConfirmPassword] = useState("");
@@ -153,7 +153,6 @@ export default function App() {
         throw new Error(data.error || "Não foi possível atualizar a solicitação.");
       }
 
-      // ATUALIZA A LISTA ANTES DE EXIBIR A CONFIRMAÇÃO
       await loadApplications();
 
       setApplicationMessage(
@@ -297,6 +296,7 @@ export default function App() {
     setMemberMessage("");
     setMemberLoading(false);
   }
+
   // REDEFINIR SENHA
   async function submitResetPassword(event) {
     event.preventDefault();
@@ -357,6 +357,7 @@ export default function App() {
       setLoading(false);
     }
   }
+
   // CADASTRO E LOGIN
   async function submit(event) {
     event.preventDefault();
@@ -405,7 +406,6 @@ export default function App() {
         return;
       }
 
-      // NOVO CADASTRO: AGUARDA APROVAÇÃO
       if (mode === "register" && data.pending) {
         setUser(null);
         setIsAdmin(false);
@@ -423,7 +423,6 @@ export default function App() {
         return;
       }
 
-      // COMPATIBILIDADE COM RESPOSTA DE CADASTRO ANTERIOR
       if (mode === "register") {
         setUser(null);
         setIsAdmin(false);
@@ -441,7 +440,6 @@ export default function App() {
         return;
       }
 
-      // LOGIN NORMAL
       setUser(data.user);
       setActiveTab("inicio");
       await verifyAdmin();
@@ -891,6 +889,82 @@ export default function App() {
       opacity: .5;
       cursor: not-allowed;
     }
+
+    /* PERFIL DO MEMBRO */
+    .profile-header {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 22px;
+      margin-bottom: 18px;
+      border: 1px solid #514477;
+      border-radius: 14px;
+      background: linear-gradient(110deg, #28164f, #151a32);
+    }
+    .profile-avatar {
+      width: 68px;
+      height: 68px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #5412e8, #8525f5);
+      font-size: 30px;
+    }
+    .profile-header h3 {
+      margin: 0 0 7px;
+      overflow-wrap: anywhere;
+    }
+    .profile-header p {
+      margin: 0;
+      color: #aeb5d0;
+      font-size: 13px;
+    }
+    .profile-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 13px;
+    }
+    .profile-item {
+      min-width: 0;
+      padding: 16px;
+      border: 1px solid #34315f;
+      border-radius: 11px;
+      background: #10142a;
+    }
+    .profile-label {
+      display: block;
+      margin-bottom: 8px;
+      color: #929bb9;
+      font-size: 12px;
+    }
+    .profile-value {
+      color: #fff;
+      font-size: 14px;
+      font-weight: bold;
+      overflow-wrap: anywhere;
+    }
+    .profile-security {
+      margin-top: 18px;
+      padding: 18px;
+      border: 1px solid #514477;
+      border-radius: 12px;
+      background: #171b35;
+    }
+    .profile-security h3 { margin-top: 0; }
+    .profile-security p {
+      color: #aeb5d0;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .profile-readonly {
+      margin-top: 18px;
+      color: #929bb9;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
     @media (max-width: 1000px) {
       .cards { grid-template-columns: repeat(2, 1fr); }
       .content-grid { grid-template-columns: 1fr; }
@@ -928,6 +1002,8 @@ export default function App() {
       .member-details { grid-template-columns: 1fr; }
       .member-actions, .application-actions { flex-direction: column; }
       .member-actions button, .application-actions button { width: 100%; }
+      .profile-grid { grid-template-columns: 1fr; }
+      .profile-header { align-items: flex-start; }
     }
   `;
 
@@ -967,7 +1043,6 @@ export default function App() {
       );
     }
 
-    // TELA DE APROVAÇÕES
     if (activeTab === "aprovacoes") {
       return (
         <section className="panel">
@@ -1449,6 +1524,127 @@ export default function App() {
       );
     }
 
+    // PERFIL DO MEMBRO
+    if (activeTab === "perfil") {
+      const accountRole = isAdmin || user?.role === "admin"
+        ? "Administrador"
+        : "Membro";
+
+      const statusLabels = {
+        active: "Ativa",
+        pending: "Pendente",
+        rejected: "Rejeitada",
+        blocked: "Bloqueada"
+      };
+
+      const accountStatus = statusLabels[user?.status] || "Não informado";
+
+      const creationDate =
+        user?.created_at ||
+        user?.createdAt ||
+        user?.registered_at ||
+        user?.registeredAt ||
+        null;
+
+      let formattedCreationDate = "Não disponível";
+
+      if (creationDate) {
+        const parsedDate = new Date(creationDate);
+
+        if (!Number.isNaN(parsedDate.getTime())) {
+          formattedCreationDate = parsedDate.toLocaleDateString("pt-BR");
+        }
+      }
+
+      return (
+        <section className="panel">
+          <h2 className="section-title">👤 Meu perfil</h2>
+
+          <div className="profile-header">
+            <div className="profile-avatar">👤</div>
+            <div>
+              <h3>{user?.name || "Nome não informado"}</h3>
+              <p>Conta MOVIESFILMS</p>
+              <span className={
+                user?.status === "active"
+                  ? "member-status"
+                  : user?.status === "pending"
+                    ? "member-status pending"
+                    : "member-status blocked"
+              }>
+                {accountStatus}
+              </span>
+            </div>
+          </div>
+
+          <h3>Informações da conta</h3>
+
+          <div className="profile-grid">
+            <div className="profile-item">
+              <span className="profile-label">Código do membro</span>
+              <span className="profile-value">
+                {user?.id || "Não disponível"}
+              </span>
+            </div>
+
+            <div className="profile-item">
+              <span className="profile-label">Tipo de conta</span>
+              <span className="profile-value">{accountRole}</span>
+            </div>
+
+            <div className="profile-item">
+              <span className="profile-label">Nome completo</span>
+              <span className="profile-value">
+                {user?.name || "Não informado"}
+              </span>
+            </div>
+
+            <div className="profile-item">
+              <span className="profile-label">Celular cadastrado</span>
+              <span className="profile-value">
+                {user?.phone || "Não informado"}
+              </span>
+            </div>
+
+            <div className="profile-item">
+              <span className="profile-label">E-mail cadastrado</span>
+              <span className="profile-value">
+                {user?.email || "Não informado"}
+              </span>
+            </div>
+
+            <div className="profile-item">
+              <span className="profile-label">Situação da conta</span>
+              <span className="profile-value">{accountStatus}</span>
+            </div>
+
+            <div className="profile-item">
+              <span className="profile-label">Data de criação</span>
+              <span className="profile-value">{formattedCreationDate}</span>
+            </div>
+          </div>
+
+          <div className="profile-security">
+            <h3>🔐 Segurança da conta</h3>
+            <p>
+              Sua senha é protegida pelo sistema de autenticação do
+              MOVIESFILMS. Por segurança, ela não é exibida nesta página.
+            </p>
+            <p>
+              Caso esqueça sua senha, saia da conta e utilize a opção
+              "Esqueceu sua senha?" na tela de login para solicitar
+              um link de recuperação pelo e-mail cadastrado.
+            </p>
+          </div>
+
+          <p className="profile-readonly">
+            <span>🔒</span> Estas informações são somente para consulta.
+            Alterações cadastrais devem ser solicitadas ao administrador.
+          </p>
+        </section>
+      );
+    }
+
     const sections = {
       tarefas: {
         title: "Tarefas diárias",
@@ -1473,10 +1669,6 @@ export default function App() {
       suporte: {
         title: "Suporte",
         text: "O canal de atendimento está em preparação."
-      },
-      perfil: {
-        title: "Meu perfil",
-        text: `Nome completo: ${user?.name || "Não informado"}\nCelular cadastrado: ${user?.phone || ""}\nE-mail: ${user?.email || "Não informado"}`
       }
     };
 
@@ -1661,9 +1853,13 @@ export default function App() {
               </span>
             </header>
 
-            {isAdmin
-              ? activeTab === "inicio" ? memberContent() : adminContent()
-              : memberContent()}
+            {activeTab === "perfil"
+              ? memberContent()
+              : isAdmin
+                ? activeTab === "inicio"
+                  ? memberContent()
+                  : adminContent()
+                : memberContent()}
           </main>
         </div>
       ) : (
