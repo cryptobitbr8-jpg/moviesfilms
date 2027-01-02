@@ -1,4 +1,3 @@
-
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -36,6 +35,7 @@ export default function App() {
   const [editPhone, setEditPhone] = useState("");
   const [editEmail, setEditEmail] = useState("");
 
+  // APROVAÇÕES
   const [applications, setApplications] = useState([]);
   const [applicationsLoading, setApplicationsLoading] = useState(false);
   const [applicationsError, setApplicationsError] = useState("");
@@ -91,6 +91,7 @@ export default function App() {
     }
   }
 
+  // CARREGAR SOLICITAÇÕES PENDENTES
   async function loadApplications() {
     setApplicationsLoading(true);
     setApplicationsError("");
@@ -116,8 +117,10 @@ export default function App() {
     }
   }
 
+  // APROVAR OU REJEITAR SOLICITAÇÃO
   async function decideApplication(applicationId, decision) {
     if (!isAdmin || !applicationId) return;
+
     if (decision !== "active" && decision !== "rejected") return;
 
     const confirmation = decision === "active"
@@ -135,7 +138,9 @@ export default function App() {
         `/api/admin/applications/${applicationId}`,
         {
           method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json"
+          },
           credentials: "include",
           body: JSON.stringify({ status: decision })
         }
@@ -291,6 +296,7 @@ export default function App() {
     setMemberLoading(false);
   }
 
+  // REDEFINIR SENHA
   async function submitResetPassword(event) {
     event.preventDefault();
     setMessage("");
@@ -315,7 +321,9 @@ export default function App() {
     try {
       const response = await fetch("/api/reset-password", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json"
+        },
         credentials: "include",
         body: JSON.stringify({
           token: resetToken,
@@ -326,7 +334,9 @@ export default function App() {
       const data = await response.json();
 
       if (!response.ok) {
-        setMessage(data.error || "Não foi possível redefinir sua senha.");
+        setMessage(
+          data.error || "Não foi possível redefinir sua senha."
+        );
         return;
       }
 
@@ -347,6 +357,7 @@ export default function App() {
     }
   }
 
+  // CADASTRO E LOGIN
   async function submit(event) {
     event.preventDefault();
     setMessage("");
@@ -506,7 +517,6 @@ export default function App() {
       font-family: Arial, sans-serif;
     }
     button, input { font-family: inherit; }
-
     .login-page {
       min-height: 100vh;
       display: flex;
@@ -582,7 +592,6 @@ export default function App() {
       line-height: 1.6;
       text-align: left;
     }
-
     .app { min-height: 100vh; display: flex; background: #090d1d; }
     .sidebar {
       width: 255px;
@@ -646,7 +655,6 @@ export default function App() {
       color: #dce0f4;
     }
     .online { color: #35e68b; font-weight: bold; }
-
     .banner {
       display: flex;
       align-items: center;
@@ -662,7 +670,6 @@ export default function App() {
     .banner h1 { font-size: clamp(25px, 4vw, 42px); margin: 0 0 8px; }
     .banner p { color: #d9d7ef; margin: 0 0 5px; }
     .banner-art { font-size: 65px; }
-
     .cards {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -717,104 +724,6 @@ export default function App() {
       background: linear-gradient(145deg, #21154a, #151a32);
       border-color: #6245a6;
     }
-
-    /* NOVO PAINEL PRINCIPAL */
-    .dashboard-heading {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      margin: 8px 0 18px;
-    }
-    .dashboard-heading h2 {
-      margin: 0 0 5px;
-      font-size: 20px;
-    }
-    .dashboard-heading p {
-      margin: 0;
-      color: #aab2ce;
-      font-size: 13px;
-    }
-    .dashboard-date {
-      color: #c9c1ed;
-      font-size: 12px;
-      text-align: right;
-    }
-    .quick-links {
-      display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 12px;
-      margin: 18px 0;
-    }
-    .quick-link {
-      min-width: 0;
-      padding: 17px 12px;
-      border: 1px solid #40376d;
-      border-radius: 12px;
-      background: #171b35;
-      color: white;
-      text-align: left;
-      cursor: pointer;
-      transition: border-color .2s, transform .2s, background .2s;
-    }
-    .quick-link:hover {
-      border-color: #9877f5;
-      background: #211b46;
-      transform: translateY(-2px);
-    }
-    .quick-link-icon {
-      display: block;
-      margin-bottom: 11px;
-      font-size: 25px;
-    }
-    .quick-link strong {
-      display: block;
-      margin-bottom: 5px;
-      font-size: 13px;
-    }
-    .quick-link small {
-      display: block;
-      color: #aab2ce;
-      font-size: 11px;
-      line-height: 1.4;
-    }
-    .dashboard-bottom {
-      display: grid;
-      grid-template-columns: 1.4fr 1fr;
-      gap: 16px;
-      margin-top: 16px;
-    }
-    .news-item {
-      padding: 13px 0;
-      border-bottom: 1px solid #34315f;
-    }
-    .news-item:last-child { border-bottom: 0; }
-    .news-item strong {
-      display: block;
-      margin-bottom: 5px;
-      color: #eeeaff;
-      font-size: 14px;
-    }
-    .news-item p {
-      margin: 0;
-      color: #aab2ce;
-      font-size: 12px;
-      line-height: 1.6;
-    }
-    .dashboard-welcome {
-      padding: 22px;
-      border: 1px solid #087b61;
-      border-radius: 14px;
-      background: linear-gradient(110deg, #073b32, #11263a);
-    }
-    .dashboard-welcome h2 { margin: 0 0 9px; }
-    .dashboard-welcome p {
-      margin: 0;
-      color: #d3eee6;
-      font-size: 13px;
-      line-height: 1.7;
-    }
-
     .section-title { margin: 0 0 18px; }
     .placeholder {
       padding: 20px;
@@ -980,6 +889,7 @@ export default function App() {
       cursor: not-allowed;
     }
 
+    /* PERFIL DO MEMBRO */
     .profile-header {
       display: flex;
       align-items: center;
@@ -1056,9 +966,8 @@ export default function App() {
 
     @media (max-width: 1000px) {
       .cards { grid-template-columns: repeat(2, 1fr); }
-      .content-grid, .dashboard-bottom { grid-template-columns: 1fr; }
+      .content-grid { grid-template-columns: 1fr; }
       .admin-grid { grid-template-columns: repeat(2, 1fr); }
-      .quick-links { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
     @media (max-width: 700px) {
       .app { display: block; }
@@ -1094,9 +1003,6 @@ export default function App() {
       .member-actions button, .application-actions button { width: 100%; }
       .profile-grid { grid-template-columns: 1fr; }
       .profile-header { align-items: flex-start; }
-      .quick-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .dashboard-heading { align-items: flex-start; flex-direction: column; }
-      .dashboard-date { text-align: left; }
     }
   `;
 
@@ -1153,8 +1059,13 @@ export default function App() {
             {applicationsLoading ? "Carregando..." : "Atualizar solicitações"}
           </button>
 
-          {applicationsError && <p className="message">{applicationsError}</p>}
-          {applicationMessage && <p className="message">{applicationMessage}</p>}
+          {applicationsError && (
+            <p className="message">{applicationsError}</p>
+          )}
+
+          {applicationMessage && (
+            <p className="message">{applicationMessage}</p>
+          )}
 
           <div className="members-count">
             {applicationsLoading
@@ -1193,7 +1104,9 @@ export default function App() {
                   disabled={applicationAction !== null}
                   onClick={() => decideApplication(application.id, "active")}
                 >
-                  {applicationAction === application.id ? "Aguarde..." : "✓ Aprovar"}
+                  {applicationAction === application.id
+                    ? "Aguarde..."
+                    : "✓ Aprovar"}
                 </button>
 
                 <button
@@ -1201,7 +1114,9 @@ export default function App() {
                   disabled={applicationAction !== null}
                   onClick={() => decideApplication(application.id, "rejected")}
                 >
-                  {applicationAction === application.id ? "Aguarde..." : "✕ Rejeitar"}
+                  {applicationAction === application.id
+                    ? "Aguarde..."
+                    : "✕ Rejeitar"}
                 </button>
               </div>
             </article>
@@ -1269,8 +1184,12 @@ export default function App() {
 
               <div className="member-details">
                 <p className="muted">Código: {member.id}</p>
-                <p className="muted">Celular: {member.phone || "Não informado"}</p>
-                <p className="muted">E-mail: {member.email || "Não informado"}</p>
+                <p className="muted">
+                  Celular: {member.phone || "Não informado"}
+                </p>
+                <p className="muted">
+                  E-mail: {member.email || "Não informado"}
+                </p>
                 <p className="muted">
                   Tipo: {member.role === "admin" ? "Administrador" : "Membro"}
                 </p>
@@ -1293,10 +1212,16 @@ export default function App() {
               </span>
 
               <div className="member-actions">
-                <button className="member-action" onClick={() => viewMember(member.id)}>
+                <button
+                  className="member-action"
+                  onClick={() => viewMember(member.id)}
+                >
                   Ver detalhes
                 </button>
-                <button className="member-action edit" onClick={() => editMember(member.id)}>
+                <button
+                  className="member-action edit"
+                  onClick={() => editMember(member.id)}
+                >
                   Editar cadastro
                 </button>
               </div>
@@ -1306,7 +1231,9 @@ export default function App() {
           {memberMode && (
             <section className="member-editor">
               <h3>
-                {memberMode === "edit" ? "✏️ Editar cadastro" : "👤 Detalhes do membro"}
+                {memberMode === "edit"
+                  ? "✏️ Editar cadastro"
+                  : "👤 Detalhes do membro"}
               </h3>
 
               {memberLoading && (
@@ -1321,11 +1248,19 @@ export default function App() {
                 <>
                   <div className="member-details">
                     <p className="muted">Código: {selectedMember.id}</p>
-                    <p className="muted">Nome: {selectedMember.name || "Não informado"}</p>
-                    <p className="muted">Celular: {selectedMember.phone || "Não informado"}</p>
-                    <p className="muted">E-mail: {selectedMember.email || "Não informado"}</p>
                     <p className="muted">
-                      Tipo de conta: {selectedMember.role === "admin" ? "Administrador" : "Membro"}
+                      Nome: {selectedMember.name || "Não informado"}
+                    </p>
+                    <p className="muted">
+                      Celular: {selectedMember.phone || "Não informado"}
+                    </p>
+                    <p className="muted">
+                      E-mail: {selectedMember.email || "Não informado"}
+                    </p>
+                    <p className="muted">
+                      Tipo de conta: {selectedMember.role === "admin"
+                        ? "Administrador"
+                        : "Membro"}
                     </p>
                     <p className="muted">
                       Situação: {selectedMember.status === "active"
@@ -1382,7 +1317,11 @@ export default function App() {
                     O tipo de conta, o status e a senha não serão modificados.
                   </p>
 
-                  <button className="primary-button" type="submit" disabled={memberSaving}>
+                  <button
+                    className="primary-button"
+                    type="submit"
+                    disabled={memberSaving}
+                  >
                     {memberSaving ? "Salvando..." : "Salvar alterações"}
                   </button>
                 </form>
@@ -1413,21 +1352,12 @@ export default function App() {
           </section>
 
           <section className="admin-grid">
-            <button
-              type="button"
-              className="admin-card clickable"
-              onClick={() => {
-                setActiveTab("membros");
-                setMemberSearch("");
-                closeMemberPanel();
-                loadMembers("");
-              }}
-            >
+            <div className="admin-card">
               <div className="admin-icon">👥</div>
               <h3>Gerenciar membros</h3>
               <p>Consultar e administrar as contas dos participantes.</p>
               <span className="status">Consulta disponível</span>
-            </button>
+            </div>
 
             <button
               type="button"
@@ -1512,41 +1442,15 @@ export default function App() {
 
   function memberContent() {
     if (activeTab === "inicio") {
-      const firstName = user?.name?.trim().split(/\s+/)[0] || "participante";
-      const today = new Date().toLocaleDateString("pt-BR", {
-        weekday: "long",
-        day: "2-digit",
-        month: "long",
-        year: "numeric"
-      });
-
-      const quickLinks = [
-        { id: "tarefas", icon: "▶", title: "Tarefas", description: "Área de atividades" },
-        { id: "contrato", icon: "▤", title: "Meu contrato", description: "Informações contratuais" },
-        { id: "saldo", icon: "💰", title: "Meu saldo", description: "Área financeira" },
-        { id: "suporte", icon: "◉", title: "Suporte", description: "Ajuda e atendimento" },
-        { id: "perfil", icon: "♙", title: "Meu perfil", description: "Dados da sua conta" }
-      ];
-
       return (
         <>
           <section className="banner">
             <div>
               <h1>MOVIES<span>FILMS</span></h1>
               <p>Sua recompensa, seu progresso.</p>
-              <p>Bem-vindo de volta, {firstName}!</p>
+              <p>Assista, participe e acompanhe nossa plataforma.</p>
             </div>
             <div className="banner-art">🎬</div>
-          </section>
-
-          <section className="dashboard-heading">
-            <div>
-              <h2>Olá, {firstName}! 👋</h2>
-              <p>Este é o resumo da sua área de participação.</p>
-            </div>
-            <div className="dashboard-date">
-              📅 {today}
-            </div>
           </section>
 
           <section className="cards">
@@ -1555,98 +1459,71 @@ export default function App() {
               <div className="stat-value">Em preparação</div>
               <div className="stat-note">Consulte as regras futuramente.</div>
             </div>
-
             <div className="stat-card">
               <div className="stat-title">💰 Seu saldo</div>
               <div className="stat-value">Não disponível</div>
               <div className="stat-note">Área financeira em preparação.</div>
             </div>
-
             <div className="stat-card">
               <div className="stat-title">💜 Fundo de Apoio</div>
               <div className="stat-value">Em preparação</div>
               <div className="stat-note">Contribuição voluntária.</div>
             </div>
-
             <div className="stat-card">
-              <div className="stat-title">📊 Histórico</div>
-              <div className="stat-value">Não disponível</div>
+              <div className="stat-title">📊 Doações</div>
+              <div className="stat-value">Em preparação</div>
               <div className="stat-note">Histórico ainda não disponível.</div>
             </div>
           </section>
 
-          <section className="dashboard-welcome">
-            <h2>Bem-vindo ao MOVIESFILMS!</h2>
-            <p>
-              Sua área de participação está sendo preparada.
-              Aqui você poderá acompanhar as informações da sua conta,
-              consultar novidades e acessar as funcionalidades da plataforma.
-              Algumas áreas ainda estão em desenvolvimento.
-            </p>
-          </section>
-
-          <section className="quick-links">
-            {quickLinks.map(link => (
-              <button
-                type="button"
-                className="quick-link"
-                key={link.id}
-                onClick={() => setActiveTab(link.id)}
-              >
-                <span className="quick-link-icon">{link.icon}</span>
-                <strong>{link.title}</strong>
-                <small>{link.description}</small>
-              </button>
-            ))}
-          </section>
-
-          <section className="dashboard-bottom">
-            <div className="panel">
-              <h2>📢 Comunicados e novidades</h2>
-
-              <div className="news-item">
-                <strong>Bem-vindo à plataforma!</strong>
+          <section className="content-grid">
+            <div>
+              <div className="panel welcome">
+                <h2>Bem-vindo ao MOVIESFILMS!</h2>
                 <p>
-                  Seu acesso ao MOVIESFILMS está disponível.
-                  Acompanhe esta área para futuras informações e comunicados.
+                  Estamos preparando sua área de participação.
+                  Em breve você poderá acompanhar as novidades
+                  e as funcionalidades da plataforma.
                 </p>
+                <span className="status">Painel em desenvolvimento</span>
               </div>
 
-              <div className="news-item">
-                <strong>Novas funcionalidades</strong>
-                <p>
-                  As áreas de tarefas, contrato e financeiro serão
-                  disponibilizadas gradualmente, após sua implementação.
+              <div className="panel" style={{ marginTop: 16 }}>
+                <h2>▶ Suas tarefas diárias</h2>
+                <p className="muted">
+                  Prévia da área de tarefas. A execução e a validação
+                  ainda não estão ativadas.
                 </p>
-              </div>
-
-              <div className="news-item">
-                <strong>Segurança da conta</strong>
-                <p>
-                  Mantenha seus dados de acesso em segurança e nunca
-                  compartilhe sua senha com outras pessoas.
-                </p>
+                <div className="task-grid">
+                  {Array.from({ length: 10 }, (_, i) => (
+                    <div className="task" key={i}>
+                      <span>▶</span>
+                      <small>Vídeo {i + 1}</small>
+                    </div>
+                  ))}
+                </div>
+                <span className="status">Tarefas ainda não liberadas</span>
               </div>
             </div>
 
             <div className="panel donation-panel">
               <h2>💜 Fundo de Apoio</h2>
               <p className="muted">
-                O Fundo de Apoio MOVIESFILMS está em preparação.
-                Futuramente, esta área poderá apresentar informações
-                sobre contribuições voluntárias.
+                Se desejar, você poderá contribuir voluntariamente
+                para ajudar o crescimento do MOVIESFILMS.
               </p>
               <p className="muted">
-                Qualquer contribuição será opcional e não interferirá
-                nos direitos ou no acesso do participante.
+                A contribuição será opcional e não interferirá
+                nos direitos ou recompensas do participante.
               </p>
-              <span className="status">Em preparação</span>
+              <span className="status">Doações em preparação</span>
             </div>
           </section>
         </>
       );
     }
 
+    // PERFIL DO MEMBRO
     if (activeTab === "perfil") {
       const accountRole = isAdmin || user?.role === "admin"
         ? "Administrador"
@@ -1704,7 +1581,9 @@ export default function App() {
           <div className="profile-grid">
             <div className="profile-item">
               <span className="profile-label">Código do membro</span>
-              <span className="profile-value">{user?.id || "Não disponível"}</span>
+              <span className="profile-value">
+                {user?.id || "Não disponível"}
+              </span>
             </div>
 
             <div className="profile-item">
@@ -1714,17 +1593,23 @@ export default function App() {
 
             <div className="profile-item">
               <span className="profile-label">Nome completo</span>
-              <span className="profile-value">{user?.name || "Não informado"}</span>
+              <span className="profile-value">
+                {user?.name || "Não informado"}
+              </span>
             </div>
 
             <div className="profile-item">
               <span className="profile-label">Celular cadastrado</span>
-              <span className="profile-value">{user?.phone || "Não informado"}</span>
+              <span className="profile-value">
+                {user?.phone || "Não informado"}
+              </span>
             </div>
 
             <div className="profile-item">
               <span className="profile-label">E-mail cadastrado</span>
-              <span className="profile-value">{user?.email || "Não informado"}</span>
+              <span className="profile-value">
+                {user?.email || "Não informado"}
+              </span>
             </div>
 
             <div className="profile-item">
@@ -1752,7 +1637,7 @@ export default function App() {
           </div>
 
           <p className="profile-readonly">
-            🔒 Estas informações são somente para consulta.
+            <span>🔒</span> Estas informações são somente para consulta.
             Alterações cadastrais devem ser solicitadas ao administrador.
           </p>
         </section>
@@ -1847,7 +1732,11 @@ export default function App() {
                 required
               />
 
-              <button className="primary-button" type="submit" disabled={loading}>
+              <button
+                className="primary-button"
+                type="submit"
+                disabled={loading}
+              >
                 {loading ? "Salvando..." : "Salvar nova senha"}
               </button>
             </form>
