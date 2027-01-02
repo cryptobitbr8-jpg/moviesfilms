@@ -166,15 +166,11 @@ async function requireAdmin(request, env) {
   const user = await getSessionUser(request, env);
 
   if (!user) {
-    return {
-      error: json({ error: "Faça login novamente." }, 401)
-    };
+    return { error: json({ error: "Faça login novamente." }, 401) };
   }
 
   if (user.role !== "admin") {
-    return {
-      error: json({ error: "Acesso não autorizado." }, 403)
-    };
+    return { error: json({ error: "Acesso não autorizado." }, 403) };
   }
 
   return { user };
@@ -191,26 +187,76 @@ function getBrazilDate() {
   const values = {};
 
   for (const part of parts) {
-    if (part.type !== "literal") {
-      values[part.type] = part.value;
-    }
+    if (part.type !== "literal") values[part.type] = part.value;
   }
 
   return `${values.year}-${values.month}-${values.day}`;
 }
 
-function validVideoUrl(value) {
+/*
+ * ACEITA SOMENTE LINKS DO YOUTUBE.
+ * Formatos aceitos:
+ * youtube.com/watch?v=XXXXXXXXXXX
+ * youtu.be/XXXXXXXXXXX
+ * youtube.com/embed/XXXXXXXXXXX
+ * youtube.com/shorts/XXXXXXXXXXX
+ * youtube.com/live/XXXXXXXXXXX
+ */
+function getYouTubeVideoId(value) {
   try {
+    if (typeof value !== "string" || value.length > 2000) {
+      return null;
+    }
+
     const parsed = new URL(value);
 
-    return (
-      parsed.protocol === "https:" &&
-      Boolean(parsed.hostname) &&
-      value.length <= 2000
-    );
+    if (parsed.protocol !== "https:") return null;
+
+    const host = parsed.hostname.toLowerCase();
+    let videoId = null;
+
+    if (host === "youtu.be") {
+      const parts = parsed.pathname.split("/").filter(Boolean);
+
+      if (parts.length === 1) {
+        videoId = parts[0];
+      }
+    } else if (
+      host === "youtube.com" ||
+      host === "www.youtube.com" ||
+      host === "m.youtube.com" ||
+      host === "youtube-nocookie.com" ||
+      host === "www.youtube-nocookie.com"
+    ) {
+      if (parsed.pathname === "/watch") {
+        videoId = parsed.searchParams.get("v");
+      } else {
+        const match = parsed.pathname.match(
+          /^\/(embed|shorts|live)\/([a-zA-Z0-9_-]{11})$/
+        );
+
+        if (match) videoId = match[2];
+      }
+    }
+
+    return /^[a-zA-Z0-9_-]{11}$/.test(videoId || "")
+      ? videoId
+      : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function validVideoUrl(value) {
+  return Boolean(getYouTubeVideoId(value));
+}
+
+function getYouTubeEmbedUrl(value) {
+  const videoId = getYouTubeVideoId(value);
+
+  return videoId
+    ? `https://www.youtube-nocookie.com/embed/${videoId}`
+    : null;
 }
 
 function shuffleArray(items) {
@@ -218,7 +264,6 @@ function shuffleArray(items) {
 
   for (let i = result.length - 1; i > 0; i--) {
     const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1);
-
     [result[i], result[j]] = [result[j], result[i]];
   }
 
@@ -230,7 +275,7 @@ async function getDailyVideos(env) {
   const selectionDate = getBrazilDate();
 
   const readSelection = async () => {
-    return env.DB.prepare(`
+    const result = await env.DB.prepare(`
       SELECT
         s.task_id,
         s.position,
@@ -246,18 +291,23 @@ async function getDailyVideos(env) {
         AND TRIM(t.video_url) != ''
       ORDER BY s.position ASC
     `).bind(selectionDate).all();
+
+    // Não disponibiliza vídeos antigos com endereços externos ou inválidos.
+    return result.results.filter(video =>
+      Boolean(getYouTubeVideoId(video.video_url))
+    );
   };
 
   let selection = await readSelection();
 
-  if (selection.results.length > 0) {
+  if (selection.length > 0) {
     return {
       date: selectionDate,
-      videos: selection.results
+      videos: selection
     };
   }
 
-  const available = await env.DB.prepare(`
+  const availableResult = await env.DB.prepare(`
     SELECT id, title, description, video_url
     FROM tasks
     WHERE status = 'active'
@@ -266,10 +316,11 @@ async function getDailyVideos(env) {
     ORDER BY id ASC
   `).all();
 
-  const chosen = shuffleArray(available.results).slice(
-    0,
-    DAILY_VIDEO_LIMIT
+  const available = availableResult.results.filter(video =>
+    Boolean(getYouTubeVideoId(video.video_url))
   );
+
+  const chosen = shuffleArray(available).slice(0, DAILY_VIDEO_LIMIT);
 
   if (chosen.length > 0) {
     const statements = chosen.map((video, index) =>
@@ -291,7 +342,7 @@ async function getDailyVideos(env) {
 
   return {
     date: selectionDate,
-    videos: selection.results
+    videos: selection
   };
 }
 
@@ -306,15 +357,21 @@ async function isTodayVideo(env, taskId) {
     WHERE s.selection_date = ?
       AND s.task_id = ?
       AND t.status = 'active'
+      AND t.video_url IS NOT NULL
   `).bind(selectionDate, taskId).first();
 
-  return Boolean(result);
+  if (!result) return false;
+
+  const video = await env.DB.prepare(
+    "SELECT video_url FROM tasks WHERE id = ?"
+  ).bind(taskId).first();
+
+  return Boolean(video && getYouTubeVideoId(video.video_url));
 }
 
 // CADASTRAR VÍDEO - ADMINISTRADOR
 async function createAdminVideo(request, env) {
   const access = await requireAdmin(request, env);
-
   if (access.error) return access.error;
 
   let body;
@@ -336,7 +393,7 @@ async function createAdminVideo(request, env) {
 
   if (!validVideoUrl(videoUrl)) {
     return json({
-      error: "Informe um endereço de vídeo HTTPS válido."
+      error: "Informe um link válido do YouTube."
     }, 400);
   }
 
@@ -369,6 +426,7 @@ async function createAdminVideo(request, env) {
       title,
       description,
       video_url: videoUrl,
+      embed_url: getYouTubeEmbedUrl(videoUrl),
       reward_cents: VIDEO_REWARD_CENTS,
       status
     }
@@ -378,7 +436,6 @@ async function createAdminVideo(request, env) {
 // EDITAR VÍDEO - ADMINISTRADOR
 async function updateAdminVideo(request, env, videoId) {
   const access = await requireAdmin(request, env);
-
   if (access.error) return access.error;
 
   const existing = await env.DB.prepare(`
@@ -421,7 +478,7 @@ async function updateAdminVideo(request, env, videoId) {
 
   if (!validVideoUrl(videoUrl)) {
     return json({
-      error: "Informe um endereço de vídeo HTTPS válido."
+      error: "Informe um link válido do YouTube."
     }, 400);
   }
 
@@ -454,6 +511,7 @@ async function updateAdminVideo(request, env, videoId) {
       title,
       description,
       video_url: videoUrl,
+      embed_url: getYouTubeEmbedUrl(videoUrl),
       reward_cents: VIDEO_REWARD_CENTS,
       status
     }
@@ -514,9 +572,7 @@ export default {
         ).bind(email).first();
 
         if (existingEmail) {
-          return json({
-            error: "Este e-mail já possui cadastro."
-          }, 409);
+          return json({ error: "Este e-mail já possui cadastro." }, 409);
         }
 
         const existingPhone = await env.DB.prepare(
@@ -524,21 +580,14 @@ export default {
         ).bind(phone).first();
 
         if (existingPhone) {
-          return json({
-            error: "Este celular já possui cadastro."
-          }, 409);
+          return json({ error: "Este celular já possui cadastro." }, 409);
         }
 
         const passwordHash = await hashPassword(password);
 
         const result = await env.DB.prepare(`
           INSERT INTO users (
-            name,
-            phone,
-            email,
-            password_hash,
-            status,
-            role
+            name, phone, email, password_hash, status, role
           )
           VALUES (?, ?, ?, ?, 'pending', 'member')
         `).bind(name, phone, email, passwordHash).run();
@@ -575,9 +624,7 @@ export default {
         `).bind(phone).first();
 
         if (!user || !(await verifyPassword(password, user.password_hash))) {
-          return json({
-            error: "Celular ou senha incorretos."
-          }, 401);
+          return json({ error: "Celular ou senha incorretos." }, 401);
         }
 
         if (user.status === "pending") {
@@ -602,21 +649,17 @@ export default {
 
         const token = await createSession(env, user.id);
 
-        return json(
-          {
-            success: true,
-            message: "Login realizado com sucesso.",
-            user: {
-              id: user.id,
-              name: user.name,
-              phone: user.phone,
-              email: user.email,
-              role: user.role
-            }
-          },
-          200,
-          { "Set-Cookie": sessionCookie(token) }
-        );
+        return json({
+          success: true,
+          message: "Login realizado com sucesso.",
+          user: {
+            id: user.id,
+            name: user.name,
+            phone: user.phone,
+            email: user.email,
+            role: user.role
+          }
+        }, 200, { "Set-Cookie": sessionCookie(token) });
       }
 
       // CONSULTAR SESSÃO
@@ -624,9 +667,7 @@ export default {
         const user = await getSessionUser(request, env);
 
         if (!user) {
-          return json({
-            error: "Sessão não encontrada ou expirada."
-          }, 401);
+          return json({ error: "Sessão não encontrada ou expirada." }, 401);
         }
 
         return json({ success: true, user });
@@ -644,14 +685,10 @@ export default {
           ).bind(tokenHash).run();
         }
 
-        return json(
-          {
-            success: true,
-            message: "Sessão encerrada."
-          },
-          200,
-          { "Set-Cookie": clearCookie() }
-        );
+        return json({
+          success: true,
+          message: "Sessão encerrada."
+        }, 200, { "Set-Cookie": clearCookie() });
       }
 
       // RECUPERAÇÃO DE SENHA
@@ -705,8 +742,7 @@ export default {
         ).bind(user.id).run();
 
         await env.DB.prepare(`
-          INSERT INTO password_resets
-          (token_hash, user_id, expires_at)
+          INSERT INTO password_resets (token_hash, user_id, expires_at)
           VALUES (?, ?, ?)
         `).bind(tokenHash, user.id, expiresAt).run();
 
@@ -859,7 +895,6 @@ export default {
         request.method === "GET"
       ) {
         const access = await requireAdmin(request, env);
-
         if (access.error) return access.error;
 
         return json({
@@ -875,7 +910,6 @@ export default {
         request.method === "GET"
       ) {
         const access = await requireAdmin(request, env);
-
         if (access.error) return access.error;
 
         const result = await env.DB.prepare(`
@@ -900,7 +934,6 @@ export default {
 
       if (applicationRoute && request.method === "PATCH") {
         const access = await requireAdmin(request, env);
-
         if (access.error) return access.error;
 
         const applicationId = Number(applicationRoute[1]);
@@ -920,9 +953,7 @@ export default {
         const decision = String(body.status || "").trim().toLowerCase();
 
         if (!["active", "rejected"].includes(decision)) {
-          return json({
-            error: "Escolha uma decisão válida."
-          }, 400);
+          return json({ error: "Escolha uma decisão válida." }, 400);
         }
 
         const application = await env.DB.prepare(`
@@ -935,17 +966,26 @@ export default {
           return json({ error: "Solicitação não encontrada." }, 404);
         }
 
-        if (application.status !== "pending" || application.role !== "member") {
+        if (
+          application.status !== "pending" ||
+          application.role !== "member"
+        ) {
           return json({
             error: "Esta solicitação já foi analisada ou não pode ser alterada por esta função."
           }, 409);
         }
 
-        await env.DB.prepare(`
+        const updateResult = await env.DB.prepare(`
           UPDATE users
           SET status = ?
           WHERE id = ? AND status = 'pending' AND role = 'member'
         `).bind(decision, applicationId).run();
+
+        if (Number(updateResult.meta.changes || 0) !== 1) {
+          return json({
+            error: "Esta solicitação já foi analisada."
+          }, 409);
+        }
 
         const updated = await env.DB.prepare(`
           SELECT id, name, phone, email, status, role
@@ -968,7 +1008,6 @@ export default {
         request.method === "GET"
       ) {
         const access = await requireAdmin(request, env);
-
         if (access.error) return access.error;
 
         const result = await env.DB.prepare(`
@@ -985,10 +1024,16 @@ export default {
           LIMIT 500
         `).all();
 
+        const videos = result.results.map(video => ({
+          ...video,
+          embed_url: getYouTubeEmbedUrl(video.video_url),
+          valid_youtube_url: validVideoUrl(video.video_url)
+        }));
+
         return json({
           success: true,
-          videos: result.results,
-          count: result.results.length
+          videos,
+          count: videos.length
         });
       }
 
@@ -1031,7 +1076,6 @@ export default {
         }
 
         const selection = await getDailyVideos(env);
-
         const videos = [];
 
         for (const video of selection.videos) {
@@ -1050,6 +1094,7 @@ export default {
             title: video.title,
             description: video.description,
             video_url: video.video_url,
+            embed_url: getYouTubeEmbedUrl(video.video_url),
             reward_cents: VIDEO_REWARD_CENTS,
             completed: Boolean(completion),
             completed_at: completion?.completed_at || null
@@ -1116,14 +1161,14 @@ export default {
         }
 
         const video = await env.DB.prepare(`
-          SELECT id
+          SELECT id, video_url
           FROM tasks
           WHERE id = ?
             AND status = 'active'
             AND video_url IS NOT NULL
         `).bind(taskId).first();
 
-        if (!video) {
+        if (!video || !validVideoUrl(video.video_url)) {
           return json({ error: "Vídeo indisponível." }, 404);
         }
 
@@ -1238,10 +1283,12 @@ export default {
           }, 400);
         }
 
-        // AS TRÊS OPERAÇÕES SÃO EXECUTADAS EM LOTE:
-        // 1. CONSUMIR A SESSÃO.
-        // 2. REGISTRAR A CONCLUSÃO ÚNICA.
-        // 3. CREDITAR SOMENTE SE A CONCLUSÃO FOI INSERIDA.
+        /*
+         * O lote é transacional no D1:
+         * 1. Consome a sessão uma única vez.
+         * 2. Registra uma conclusão única por membro e vídeo.
+         * 3. Credita R$ 1,28 somente se a conclusão foi inserida.
+         */
         const batchResult = await env.DB.batch([
           env.DB.prepare(`
             UPDATE video_watch_sessions
@@ -1336,7 +1383,6 @@ export default {
         (request.method === "GET" || request.method === "PATCH")
       ) {
         const access = await requireAdmin(request, env);
-
         if (access.error) return access.error;
 
         const memberId = Number(memberRoute[1]);
@@ -1387,9 +1433,7 @@ export default {
         }
 
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-          return json({
-            error: "Informe um e-mail válido."
-          }, 400);
+          return json({ error: "Informe um e-mail válido." }, 400);
         }
 
         const memberExists = await env.DB.prepare(
@@ -1445,7 +1489,6 @@ export default {
         request.method === "GET"
       ) {
         const access = await requireAdmin(request, env);
-
         if (access.error) return access.error;
 
         const search = String(
@@ -1458,13 +1501,7 @@ export default {
           const term = `%${search}%`;
 
           result = await env.DB.prepare(`
-            SELECT
-              id,
-              name,
-              phone,
-              email,
-              status,
-              role
+            SELECT id, name, phone, email, status, role
             FROM users
             WHERE name LIKE ?
                OR phone LIKE ?
@@ -1474,13 +1511,7 @@ export default {
           `).bind(term, term, term).all();
         } else {
           result = await env.DB.prepare(`
-            SELECT
-              id,
-              name,
-              phone,
-              email,
-              status,
-              role
+            SELECT id, name, phone, email, status, role
             FROM users
             ORDER BY id DESC
             LIMIT 100
@@ -1497,9 +1528,7 @@ export default {
 
       // ROTAS DE API INEXISTENTES
       if (url.pathname.startsWith("/api/")) {
-        return json({
-          error: "Rota não encontrada."
-        }, 404);
+        return json({ error: "Rota não encontrada." }, 404);
       }
 
       // ABRIR O SITE
